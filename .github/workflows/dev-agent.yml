@@ -1,0 +1,96 @@
+# Developer agent. Starts when an issue gets the `ready` label (round 1),
+# or when the QA agent sends a PR back for rework (round 2).
+# Control flow lives here in plain steps; the model only does the judgement work.
+name: dev-agent
+
+on:
+  issues:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      issue: { description: "Story issue number", required: true }
+      pr: { description: "PR to rework (empty on round 1)", required: false, default: "" }
+      round: { description: "1 or 2", required: false, default: "1" }
+
+concurrency:
+  group: story-${{ github.event.issue.number || inputs.issue }}
+  cancel-in-progress: false
+
+jobs:
+  develop:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'ready'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+      id-token: write
+    env:
+      ISSUE: ${{ github.event.issue.number || inputs.issue }}
+      REWORK_PR: ${{ inputs.pr }}
+      ROUND: ${{ inputs.round || '1' }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Switch to the story branch
+        run: |
+          BRANCH="agent/issue-$ISSUE"
+          echo "BRANCH=$BRANCH" >> "$GITHUB_ENV"
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            git fetch origin "$BRANCH" && git switch "$BRANCH"
+          else
+            git switch -c "$BRANCH"
+          fi
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+
+      - name: Developer agent
+        id: agent
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: |
+            Read .github/agents/developer.md and CLAUDE.md, then do the job they describe.
+            Story: issue #${{ env.ISSUE }}. This is round ${{ env.ROUND }} of 2.
+            ${{ env.REWORK_PR && format('Rework: the QA agent requested changes on PR #{0}. Read its latest comment first and fix every finding.', env.REWORK_PR) || '' }}
+          claude_args: |
+            --model claude-haiku-5-5
+            --max-turns 40
+            --allowedTools "Read,Write,Edit,Glob,Grep,Bash(uv run:*),Bash(uv add:*),Bash(gh issue view:*),Bash(gh pr view:*),Bash(gh pr diff:*)"
+
+      - name: "Guardrail: the Developer may not touch QA tests, workflows or team rules"
+        run: |
+          git add -A
+          BAD=$(git diff --cached --name-only | grep -E '^(tests/acceptance/|\.github/|CLAUDE\.md)' || true)
+          if [ -n "$BAD" ]; then echo "::error::Developer changed protected files:"; echo "$BAD"; exit 1; fi
+          if git diff --cached --quiet; then echo "::error::Developer made no changes"; exit 1; fi
+
+      - name: Commit, push and open the PR
+        run: |
+          git config user.name "dev-agent"
+          git config user.email "dev-agent@users.noreply.github.com"
+          git commit -m "dev-agent: issue #$ISSUE, round $ROUND"
+          git push -u origin "$BRANCH"
+          PR_NUM=$(gh pr list --head "$BRANCH" --json number -q '.[0].number')
+          if [ -z "$PR_NUM" ]; then
+            gh pr create --head "$BRANCH" --title "$(gh issue view "$ISSUE" --json title -q .title)" \
+              --body "Closes #$ISSUE. Built by the Developer agent; see dev-notes.md. The QA agent reviews it next."
+            PR_NUM=$(gh pr list --head "$BRANCH" --json number -q '.[0].number')
+          fi
+          echo "PR_NUM=$PR_NUM" >> "$GITHUB_ENV"
+
+      - name: Log cost
+        if: always()
+        run: |
+          F="${{ steps.agent.outputs.execution_file }}"
+          COST=$( [ -f "$F" ] && jq -r '[.[] | select(.type=="result")][-1] | "$\(.total_cost_usd) in \(.num_turns) turns"' "$F" || echo "unknown")
+          echo "Developer agent, issue #$ISSUE round $ROUND: $COST" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ -n "$PR_NUM" ] && gh pr comment "$PR_NUM" --body "Developer agent, round $ROUND: done ($COST)." || true
+
+      - name: Hand over to QA
+        run: gh workflow run qa-agent.yml -f issue="$ISSUE" -f pr="$PR_NUM" -f round="$ROUND"

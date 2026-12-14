@@ -1,0 +1,16 @@
+# Free checks on human pushes and PRs. Note: PRs and pushes made by the agents (GITHUB_TOKEN)
+# do not trigger this; the QA workflow runs the same tests itself.
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - run: uvx ruff check --select E9,F63,F7,F82 .
+      - run: uv run pytest -m "not paid" -v

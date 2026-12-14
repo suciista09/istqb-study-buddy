@@ -1,0 +1,104 @@
+# QA agent. Started by the Developer workflow after it pushes.
+# Approves, sends the PR back once for rework, or escalates to a human.
+name: qa-agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      issue: { description: "Story issue number", required: true }
+      pr: { description: "PR to review", required: true }
+      round: { description: "1 or 2", required: true }
+
+concurrency:
+  group: story-${{ inputs.issue }}
+  cancel-in-progress: false
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      actions: write
+      id-token: write
+    env:
+      ISSUE: ${{ inputs.issue }}
+      PR_NUM: ${{ inputs.pr }}
+      ROUND: ${{ inputs.round }}
+      MAX_ROUNDS: "2"
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: agent/issue-${{ inputs.issue }}
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+
+      - name: QA agent
+        id: agent
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: |
+            Read .github/agents/qa.md and CLAUDE.md, then do the job they describe.
+            Story: issue #${{ env.ISSUE }}. Pull request: #${{ env.PR_NUM }}. Review round ${{ env.ROUND }} of ${{ env.MAX_ROUNDS }}.
+          claude_args: |
+            --model claude-haiku-5-5
+            --max-turns 40
+            --allowedTools "Read,Write,Edit,Glob,Grep,Bash(uv run:*),Bash(gh issue view:*),Bash(gh pr view:*),Bash(gh pr diff:*)"
+
+      - name: "Guardrail: QA may only change tests/acceptance/"
+        run: |
+          git add -A
+          BAD=$(git diff --cached --name-only | grep -vE '^tests/acceptance/' || true)
+          if [ -n "$BAD" ]; then echo "::error::QA changed files outside tests/acceptance/:"; echo "$BAD"; exit 1; fi
+          test -f qa-verdict.json || { echo "::error::QA wrote no qa-verdict.json"; exit 1; }
+          jq -e '.verdict == "approve" or .verdict == "changes"' qa-verdict.json >/dev/null || { echo "::error::bad verdict"; exit 1; }
+
+      - name: Run the tests ourselves (the agent's word is not enough)
+        run: |
+          set +e
+          uv run pytest -m "not paid" -q > pytest.txt 2>&1
+          CODE=$?
+          [ "$CODE" = 5 ] && CODE=0   # no tests collected
+          echo "TESTS_OK=$([ "$CODE" = 0 ] && echo yes || echo no)" >> "$GITHUB_ENV"
+          tail -n 20 pytest.txt
+
+      - name: Commit acceptance tests
+        run: |
+          if ! git diff --cached --quiet; then
+            git config user.name "qa-agent"
+            git config user.email "qa-agent@users.noreply.github.com"
+            git commit -m "qa-agent: acceptance tests for issue #$ISSUE, round $ROUND"
+            git push
+          fi
+
+      - name: Post the verdict and decide what happens next
+        run: |
+          VERDICT=$(jq -r .verdict qa-verdict.json)
+          if [ "$VERDICT" = approve ] && [ "$TESTS_OK" = no ]; then VERDICT=changes; NOTE="QA approved, but the test run failed, so this counts as changes requested."; fi
+          F="${{ steps.agent.outputs.execution_file }}"
+          COST=$( [ -f "$F" ] && jq -r '[.[] | select(.type=="result")][-1] | "$\(.total_cost_usd) in \(.num_turns) turns"' "$F" || echo "unknown")
+          {
+            echo "## QA agent, round $ROUND: **$VERDICT**"
+            echo; jq -r .summary qa-verdict.json
+            [ -n "$NOTE" ] && { echo; echo "> $NOTE"; }
+            echo; jq -r '.findings[]? | "- **\(.criterion)**: \(.problem) (evidence: \(.evidence))"' qa-verdict.json
+            echo; echo "Tests: $([ "$TESTS_OK" = yes ] && echo passed || echo FAILED). Cost: $COST."
+          } > comment.md
+          gh pr comment "$PR_NUM" --body-file comment.md
+          cat comment.md >> "$GITHUB_STEP_SUMMARY"
+          for L in qa-approved:0E8A16 qa-changes:D93F0B needs-ceo:B60205; do gh label create "${L%%:*}" --color "${L##*:}" --force >/dev/null; done
+          if [ "$VERDICT" = approve ]; then
+            gh pr edit "$PR_NUM" --add-label qa-approved --remove-label qa-changes || true
+            gh pr comment "$PR_NUM" --body "Ready for the CEO: review and merge."
+          elif [ "$ROUND" -lt "$MAX_ROUNDS" ]; then
+            gh pr edit "$PR_NUM" --add-label qa-changes
+            gh workflow run dev-agent.yml -f issue="$ISSUE" -f pr="$PR_NUM" -f round=$((ROUND + 1))
+          else
+            gh pr edit "$PR_NUM" --add-label needs-ceo
+            gh pr comment "$PR_NUM" --body "Still failing after $MAX_ROUNDS rounds. Stopping the agents: a human needs to decide."
+          fi

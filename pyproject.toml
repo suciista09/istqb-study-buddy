@@ -1,0 +1,18 @@
+[project]
+name = "istqb-study-buddy"
+version = "0.1.0"
+description = "Study helper for ISTQB certifications: answers with citations, and practice quizzes"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "anthropic>=2.3.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+markers = ["paid: calls the real Anthropic API (costs money)"]

@@ -1,0 +1,17 @@
+[
+  {"id": "ctfl-syllabus", "cert": "CTFL", "kind": "syllabus", "version": "4.0.1", "url": "https://istqb.org/?sdm_process_download=1&download_id=3345"},
+  {"id": "ctfl-exam-a-questions", "cert": "CTFL", "kind": "exam-questions", "version": "A 1.7", "url": "https://istqb.org/?sdm_process_download=1&download_id=3352"},
+  {"id": "ctfl-exam-a-answers", "cert": "CTFL", "kind": "exam-answers", "version": "A 1.7", "url": "https://istqb.org/?sdm_process_download=1&download_id=3357"},
+  {"id": "ctfl-exam-b-questions", "cert": "CTFL", "kind": "exam-questions", "version": "B 1.7", "url": "https://istqb.org/?sdm_process_download=1&download_id=3359"},
+  {"id": "ctfl-exam-b-answers", "cert": "CTFL", "kind": "exam-answers", "version": "B 1.7", "url": "https://istqb.org/?sdm_process_download=1&download_id=3365"},
+  {"id": "ctfl-exam-c-questions", "cert": "CTFL", "kind": "exam-questions", "version": "C 1.6", "url": "https://istqb.org/?sdm_process_download=1&download_id=3369"},
+  {"id": "ctfl-exam-c-answers", "cert": "CTFL", "kind": "exam-answers", "version": "C 1.6", "url": "https://istqb.org/?sdm_process_download=1&download_id=3372"},
+  {"id": "ctfl-exam-d-questions", "cert": "CTFL", "kind": "exam-questions", "version": "D 1.5", "url": "https://istqb.org/?sdm_process_download=1&download_id=3376"},
+  {"id": "ctfl-exam-d-answers", "cert": "CTFL", "kind": "exam-answers", "version": "D 1.5", "url": "https://istqb.org/?sdm_process_download=1&download_id=3380"},
+  {"id": "ctai-syllabus", "cert": "CT-AI", "kind": "syllabus", "version": "2.0", "url": "https://istqb.org/?sdm_process_download=1&download_id=9558"},
+  {"id": "ctai-exam-questions", "cert": "CT-AI", "kind": "exam-questions", "version": "2.2", "url": "https://istqb.org/?sdm_process_download=1&download_id=9561"},
+  {"id": "ctai-exam-answers", "cert": "CT-AI", "kind": "exam-answers", "version": "2.2", "url": "https://istqb.org/?sdm_process_download=1&download_id=9564"},
+  {"id": "ctgenai-syllabus", "cert": "CT-GenAI", "kind": "syllabus", "version": "1.1", "url": "https://istqb.org/?sdm_process_download=1&download_id=6295"},
+  {"id": "ctgenai-exam-a-questions", "cert": "CT-GenAI", "kind": "exam-questions", "version": "A 1.1", "url": "https://istqb.org/?sdm_process_download=1&download_id=6309"},
+  {"id": "ctgenai-exam-a-answers", "cert": "CT-GenAI", "kind": "exam-answers", "version": "A 1.1", "url": "https://istqb.org/?sdm_process_download=1&download_id=6301"}
+]

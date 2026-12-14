@@ -1,0 +1,15 @@
+__pycache__/
+*.py[oc]
+.venv
+.env
+.pytest_cache/
+.DS_Store
+.vscode/
+
+# ISTQB PDFs: copyrighted, downloaded by download.py, never committed
+data/raw/
+
+# agent scratch files
+qa-verdict.json
+pytest.txt
+comment.md
