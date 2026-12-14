@@ -13,3 +13,6 @@ data/raw/
 qa-verdict.json
 pytest.txt
 comment.md
+
+# processed chunks: built from the ISTQB PDFs, so they are not committed either
+data/processed/
