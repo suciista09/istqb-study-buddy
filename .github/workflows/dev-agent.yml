@@ -54,6 +54,7 @@ jobs:
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
+          allowed_bots: github-actions
           prompt: |
             Read .github/agents/developer.md and CLAUDE.md, then do the job they describe.
             Story: issue #${{ env.ISSUE }}. This is round ${{ env.ROUND }} of 2.
