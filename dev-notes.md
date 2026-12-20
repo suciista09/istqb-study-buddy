@@ -1,7 +1,6 @@
-# Dev notes, issue #1
+# Dev notes, issue #4
 
-- Built `app/download.py` (urllib, skips existing files, checks `%PDF`, names failed ids, exit 1), `app/chunks.py` (plain text to section chunks, no PDF code) and `app/ingest.py` (pypdf reads the 3 syllabi and writes `data/processed/chunks.jsonl`). `data/processed/` added to `.gitignore`.
-- PDF library: `pypdf` (`uv add pypdf`). Pure Python, no system packages, and it reads all three syllabi.
-- Criteria 1-3 are covered by `tests/unit/test_download.py`; 4-6 by `tests/unit/test_chunks.py` and `test_ingest.py`; 7 by `.gitignore`. Tests use fake fetchers and plain text, no network.
-- Checked by hand on the real PDFs: all 15 files download, and ingest gives 97 CTFL, 83 CT-AI and 65 CT-GenAI chunks. TOC, revision history and references give no chunks.
-- My choices (unsure): repeated headings are merged into one chunk; `page` is the PDF page where the chunk starts; chapter-level "0" chunks have empty text; a heading that wraps onto two lines keeps only its first line as title (e.g. CT-GenAI 0.5).
+- Added `app/search.py` (BM25 written by hand, no new dependency; `search(question, cert=None, k=5, path=...)`, CLI prints rank, cert, section, title, page, score and a 150-char snippet) and `app/eval_search.py` (recall@5 per cert and overall, lists misses).
+- Criteria 1-6 are covered by `tests/unit/test_search.py`; 7 by `tests/unit/test_eval_search.py` (fake chunks, no network). Punctuation-only questions count as empty (criterion 5).
+- Choices (unsure): question file fields are `question`, `cert`, `section`; eval searches all syllabi (cert=None) and groups by the expected cert; zero-score chunks are dropped; chunk titles are indexed with the text.
+- Not run: real recall@5 (no `data/processed/chunks.jsonl` or `search_questions.jsonl` in this checkout) and ruff (command needed approval). `uv run pytest -m "not paid"`: 55 passed.
