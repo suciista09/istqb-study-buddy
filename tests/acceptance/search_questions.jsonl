@@ -1,0 +1,41 @@
+{"question": "why do we still need testers if the developers check their own code", "cert": "CTFL", "section": "1.2"}
+{"question": "what is the difference between a mistake, a bug and a failure", "cert": "CTFL", "section": "1.2.3"}
+{"question": "how do I pick which tests to run first when time is short", "cert": "CTFL", "section": "5.1.5"}
+{"question": "how do we know when testing is allowed to stop", "cert": "CTFL", "section": "5.1.3"}
+{"question": "what should a test plan contain", "cert": "CTFL", "section": "5.1.1"}
+{"question": "how do I test the edges of an allowed input range, like ages 18 to 65", "cert": "CTFL", "section": "4.2.2"}
+{"question": "which technique uses a table of conditions and actions to cover rule combinations", "cert": "CTFL", "section": "4.2.3"}
+{"question": "how do I make sure every line of code gets run by at least one test", "cert": "CTFL", "section": "4.3.1"}
+{"question": "what is testing without a script where I learn and test at the same time", "cert": "CTFL", "section": "4.4.2"}
+{"question": "what steps does a formal review of a document go through", "cert": "CTFL", "section": "3.2.2"}
+{"question": "can I find defects without running the program at all", "cert": "CTFL", "section": "3.1.1"}
+{"question": "how do I check a bug fix really works and nothing else broke", "cert": "CTFL", "section": "2.2.3"}
+{"question": "what testing is needed when a live system gets changed", "cert": "CTFL", "section": "2.3"}
+{"question": "what is the difference between unit testing and system testing", "cert": "CTFL", "section": "2.2.1"}
+{"question": "how do I fit testing into a team that releases software many times a day", "cert": "CTFL", "section": "2.1.4"}
+{"question": "should the person who wrote the code also be the one who tests it", "cert": "CTFL", "section": "1.5.3"}
+{"question": "what are the pros and cons of automating tests with a tool", "cert": "CTFL", "section": "6.2"}
+{"question": "how do I link each test back to the requirement it covers", "cert": "CTFL", "section": "1.4.4"}
+{"question": "how do I track a defect from the moment it is found until it is closed", "cert": "CTFL", "section": "5.5"}
+{"question": "how do I rank the risks to the product so I know what to test hardest", "cert": "CTFL", "section": "5.2.3"}
+{"question": "what makes an AI system different from a conventional system when I test it", "cert": "CT-AI", "section": "1.1.1"}
+{"question": "what is the difference between narrow AI and general AI", "cert": "CT-AI", "section": "1.1.2"}
+{"question": "how do I know the expected result when an AI system gives a different answer each time", "cert": "CT-AI", "section": "4.1.3"}
+{"question": "how can I test a machine learning model when there is no exact right output, using relations between inputs", "cert": "CT-AI", "section": "6.1.5"}
+{"question": "how should I split my data into training, validation and test sets", "cert": "CT-AI", "section": "3.2.3"}
+{"question": "how do I measure how well a classifier does, using precision and recall", "cert": "CT-AI", "section": "3.3.1"}
+{"question": "how do I notice that a model is memorising its training data too closely", "cert": "CT-AI", "section": "6.1.8"}
+{"question": "how do I check that a model's accuracy does not slowly get worse as real data changes", "cert": "CT-AI", "section": "6.1.7"}
+{"question": "how do I find out whether my training data treats some groups unfairly", "cert": "CT-AI", "section": "5.1.2"}
+{"question": "what is the value of trying to break a chatbot on purpose to find harmful answers", "cert": "CT-AI", "section": "4.2.2"}
+{"question": "what regulations and standards apply to AI systems", "cert": "CT-AI", "section": "1.1.8"}
+{"question": "what is a hallucination in an LLM answer", "cert": "CT-GenAI", "section": "3.1.1"}
+{"question": "how can I make an LLM give the same answer more often", "cert": "CT-GenAI", "section": "3.1.4"}
+{"question": "is it risky to paste our customer test data into a public chatbot", "cert": "CT-GenAI", "section": "3.2.1"}
+{"question": "what parts does a good prompt for test work usually contain", "cert": "CT-GenAI", "section": "2.1.1"}
+{"question": "should I show the model a few worked examples before I ask my question", "cert": "CT-GenAI", "section": "2.1.2"}
+{"question": "can an LLM help me draft test cases from a set of requirements", "cert": "CT-GenAI", "section": "2.2.2"}
+{"question": "how do I score how good the test cases an AI produced are", "cert": "CT-GenAI", "section": "2.3.1"}
+{"question": "how do I let the model look up our own documents before it answers", "cert": "CT-GenAI", "section": "4.1.2"}
+{"question": "which language model should my team pick for test tasks", "cert": "CT-GenAI", "section": "5.1.3"}
+{"question": "what is the risk when people use AI tools that nobody approved", "cert": "CT-GenAI", "section": "5.1.1"}
