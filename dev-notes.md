@@ -1,6 +1,6 @@
-# Dev notes, issue #4
+# Dev notes, issue #6
 
-- Added `app/search.py` (BM25 written by hand, no new dependency; `search(question, cert=None, k=5, path=...)`, CLI prints rank, cert, section, title, page, score and a 150-char snippet) and `app/eval_search.py` (recall@5 per cert and overall, lists misses).
-- Criteria 1-6 are covered by `tests/unit/test_search.py`; 7 by `tests/unit/test_eval_search.py` (fake chunks, no network). Punctuation-only questions count as empty (criterion 5).
-- Choices (unsure): question file fields are `question`, `cert`, `section`; eval searches all syllabi (cert=None) and groups by the expected cert; zero-score chunks are dropped; chunk titles are indexed with the text.
-- Not run: real recall@5 (no `data/processed/chunks.jsonl` or `search_questions.jsonl` in this checkout) and ruff (command needed approval). `uv run pytest -m "not paid"`: 55 passed.
+- Added `app/answer.py`: `answer(question, cert=None, client=None, k=5, path=...)` searches the top 5 sections, sends them to `claude-haiku-5-5` and returns `{answer, citations, covered}`; the CLI prints the answer, `CTFL 4.0.1, 1.4.3, page 22` lines and an ISTQB credit line. Citations also carry `syllabus_version` (needed for that print format).
+- Criteria 1-6 are covered by `tests/unit/test_answer.py` with a fake client (no API call); criterion 7's paid test (3 real questions) is there too, marked `paid`.
+- Choices (unsure): structured output is a forced tool call (`record_answer`) with `cited_sections` as section numbers `[n]`, validated against the sections sent; a model answer with `covered` false or no valid citation returns the fixed "not covered" text; the API key is checked before the call.
+- Real cost of one answer: not measured (no API key in this run, and the paid test was not run). Not run: ruff (command needed approval); `uv run pytest -m "not paid"`: 91 passed, 5 skipped, 1 deselected.
