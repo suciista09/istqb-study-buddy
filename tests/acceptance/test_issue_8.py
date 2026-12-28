@@ -273,6 +273,15 @@ def test_criterion_6_pass_at_65_percent_and_fail_below():
     assert format_summary(EXAM_ID, below).endswith("60.0% FAIL")
 
 
+@pytest.mark.xfail(strict=True, reason="QA finding: summarize() rounds the percent to one decimal "
+                   "before the PASS check, so 64.95% (1299 of 2000) prints 65.0% and passes.")
+def test_criterion_6_just_under_65_percent_does_not_pass():
+    result = summarize([{"right": True}] * 1299 + [{"right": False}] * 701)
+
+    assert result["passed"] is False
+    assert format_summary(EXAM_ID, result).endswith("FAIL")
+
+
 # --- Criterion 7: no tool call counts as wrong, marked error, and the run continues
 
 def test_criterion_7_no_tool_call_is_wrong_with_error_and_run_continues(tmp_path, capsys):
