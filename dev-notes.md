@@ -1,6 +1,6 @@
-# Dev notes, issue #4
+# Dev notes, issue #6 (round 2)
 
-- Added `app/search.py` (BM25 written by hand, no new dependency; `search(question, cert=None, k=5, path=...)`, CLI prints rank, cert, section, title, page, score and a 150-char snippet) and `app/eval_search.py` (recall@5 per cert and overall, lists misses).
-- Criteria 1-6 are covered by `tests/unit/test_search.py`; 7 by `tests/unit/test_eval_search.py` (fake chunks, no network). Punctuation-only questions count as empty (criterion 5).
-- Choices (unsure): question file fields are `question`, `cert`, `section`; eval searches all syllabi (cert=None) and groups by the expected cert; zero-score chunks are dropped; chunk titles are indexed with the text.
-- Not run: real recall@5 (no `data/processed/chunks.jsonl` or `search_questions.jsonl` in this checkout) and ruff (command needed approval). `uv run pytest -m "not paid"`: 55 passed.
+- Finding 1 fixed: INSTRUCTIONS now say covered is true when the sections answer the question fully or in part; a missing formal definition is not a reason for false. Covered by `test_partial_answer_is_covered_and_instructions_say_so`.
+- Finding 2 fixed: `read_tool_input` raises AnswerError with the stop_reason when Claude returns no `record_answer` call (it no longer returns `{}`, which showed as not covered). Covered by `test_reply_without_tool_call_raises_answer_error_with_stop_reason` and two `read_tool_input` tests.
+- Paid tests not run in this round (no API calls made); the CEO runs them locally. Real cost of one answer is still not measured.
+- `uv run pytest -m "not paid"`: 110 passed, 5 skipped, 2 deselected.
