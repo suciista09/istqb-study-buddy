@@ -233,6 +233,84 @@ def test_criterion_6_entry_point_without_key_prints_no_stack_trace():
     assert "Traceback" not in result.stderr
 
 
+# --- Criterion 6 (command line): a missing key is printed as one line, with no stack trace
+
+def test_criterion_6_missing_api_key_from_command_line_prints_message(chunks_file, capsys, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+    code = main(["test oracle"], path=chunks_file)
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "ANTHROPIC_API_KEY is not set" in captured.err
+    assert "Traceback" not in captured.err
+
+
+# --- Edge cases the story implies: empty question, missing chunks, odd model replies
+
+def test_edge_empty_question_gives_clear_error(chunks_file, capsys):
+    code = main([""], client=FakeClient({}), path=chunks_file)
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "the question is empty" in captured.err
+    assert "Traceback" not in captured.err
+
+
+def test_edge_missing_chunks_file_gives_clear_error(tmp_path, capsys):
+    code = main(["test oracle"], client=FakeClient({}), path=tmp_path / "missing.jsonl")
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "missing.jsonl not found" in captured.err
+    assert "Traceback" not in captured.err
+
+
+def test_edge_cert_is_case_insensitive(chunks_file):
+    client = FakeClient(lambda req: cites_oracle(req))
+
+    result = answer("test oracle", cert="ctfl", client=client, path=chunks_file)
+
+    assert result["covered"] is True
+    assert {c["cert"] for c in result["citations"]} == {"CTFL"}
+
+
+def test_edge_empty_answer_text_means_not_covered(chunks_file):
+    client = FakeClient({"answer": "   ", "cited_sections": [1], "covered": True})
+
+    result = answer("test oracle", client=client, path=chunks_file)
+
+    assert result == {"answer": NOT_COVERED, "citations": [], "covered": False}
+
+
+def test_edge_cited_sections_that_are_not_a_list_mean_not_covered(chunks_file):
+    client = FakeClient({"answer": "Some text.", "cited_sections": "1", "covered": True})
+
+    result = answer("test oracle", client=client, path=chunks_file)
+
+    assert result == {"answer": NOT_COVERED, "citations": [], "covered": False}
+
+
+def test_edge_repeated_citation_is_listed_once(chunks_file):
+    client = FakeClient(lambda req: cites_oracle(req, extra=(1,)))
+
+    result = answer("test oracle", client=client, path=chunks_file)
+
+    assert [c["section"] for c in result["citations"]] == ["1.4.3"]
+
+
+def test_edge_reply_without_record_answer_call_gives_clear_error(chunks_file, capsys):
+    class Truncated:
+        messages = SimpleNamespace(create=lambda **kw: SimpleNamespace(content=[], stop_reason="max_tokens"))
+
+    code = main(["test oracle"], client=Truncated(), path=chunks_file)
+
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "stop reason: max_tokens" in captured.err
+    assert "Traceback" not in captured.err
+
+
 # --- Criterion 7: unit and acceptance tests make no API call; one paid test asks 3 real questions
 
 def test_criterion_7_fake_client_means_no_real_client_is_built(chunks_file, monkeypatch):
