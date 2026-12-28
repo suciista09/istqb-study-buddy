@@ -23,7 +23,9 @@ NOT_COVERED = "The ISTQB syllabi do not cover this question, so I cannot answer 
 CREDIT = "Source: ISTQB syllabi, © International Software Testing Qualifications Board (istqb.org)"
 INSTRUCTIONS = """You answer questions about the ISTQB syllabi.
 Use only the numbered sections the user gives you. Never use general knowledge.
-If the sections do not answer the question, set covered to false.
+Set covered to true if the sections contain information that answers the question, fully or in part.
+A missing formal definition is not a reason to set covered to false.
+Set covered to false only when the sections say nothing relevant to the question.
 When covered is true, cite every section you used by its number in cited_sections.
 Keep the answer short: a few sentences."""
 TOOL = {
@@ -78,11 +80,12 @@ def build_request(question: str, sections: list[dict]) -> dict:
 
 
 def read_tool_input(response) -> dict:
-    """Return the structured input the model recorded, or an empty dict if there is none."""
+    """Return the structured input the model recorded. Raise AnswerError if there is none."""
     for block in response.content:
         if getattr(block, "type", None) == "tool_use" and block.name == TOOL_NAME:
             return dict(block.input)
-    return {}
+    reason = getattr(response, "stop_reason", None) or "unknown"
+    raise AnswerError(f"Claude did not return an answer in the expected form (stop reason: {reason}). Try again.")
 
 
 def call_model(client, question: str, sections: list[dict]) -> dict:

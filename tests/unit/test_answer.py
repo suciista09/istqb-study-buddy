@@ -12,6 +12,7 @@ from app.answer import (
     answer,
     format_answer,
     main,
+    read_tool_input,
     valid_citations,
 )
 from app.search import SearchError
@@ -163,6 +164,37 @@ def test_api_failure_is_a_clear_error(chunks_file):
 
     with pytest.raises(AnswerError, match="service unavailable"):
         answer("test oracle", client=FakeClient(error=Boom()), path=chunks_file)
+
+
+def test_partial_answer_is_covered_and_instructions_say_so(chunks_file):
+    client = FakeClient(oracle_reply)
+    result = answer("test oracle", client=client, path=chunks_file)
+    assert result["covered"] is True
+    system_text = client.requests[0]["system"][0]["text"]
+    assert "fully or in part" in system_text
+    assert "missing formal definition" in system_text
+
+
+def test_reply_without_tool_call_raises_answer_error_with_stop_reason(chunks_file):
+    class TextOnlyClient(FakeClient):
+        def create(self, **kwargs):
+            self.requests.append(kwargs)
+            text = SimpleNamespace(type="text", text="I think the answer is")
+            return SimpleNamespace(content=[text], stop_reason="max_tokens")
+
+    with pytest.raises(AnswerError, match="stop reason: max_tokens"):
+        answer("test oracle", client=TextOnlyClient(), path=chunks_file)
+
+
+def test_read_tool_input_raises_when_no_record_answer_block():
+    response = SimpleNamespace(content=[], stop_reason="end_turn")
+    with pytest.raises(AnswerError, match="stop reason: end_turn"):
+        read_tool_input(response)
+
+
+def test_read_tool_input_returns_recorded_input():
+    block = SimpleNamespace(type="tool_use", name="record_answer", input={"answer": "x"})
+    assert read_tool_input(SimpleNamespace(content=[block], stop_reason="tool_use")) == {"answer": "x"}
 
 
 def test_valid_citations_ignores_non_list_input(chunks_file):

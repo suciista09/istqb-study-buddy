@@ -1,6 +1,6 @@
-# Dev notes, issue #6
+# Dev notes, issue #6 (round 2)
 
-- Added `app/answer.py`: `answer(question, cert=None, client=None, k=5, path=...)` searches the top 5 sections, sends them to `claude-haiku-5-5` and returns `{answer, citations, covered}`; the CLI prints the answer, `CTFL 4.0.1, 1.4.3, page 22` lines and an ISTQB credit line. Citations also carry `syllabus_version` (needed for that print format).
-- Criteria 1-6 are covered by `tests/unit/test_answer.py` with a fake client (no API call); criterion 7's paid test (3 real questions) is there too, marked `paid`.
-- Choices (unsure): structured output is a forced tool call (`record_answer`) with `cited_sections` as section numbers `[n]`, validated against the sections sent; a model answer with `covered` false or no valid citation returns the fixed "not covered" text; the API key is checked before the call.
-- Real cost of one answer: not measured (no API key in this run, and the paid test was not run). Not run: ruff (command needed approval); `uv run pytest -m "not paid"`: 91 passed, 5 skipped, 1 deselected.
+- Finding 1 fixed: INSTRUCTIONS now say covered is true when the sections answer the question fully or in part; a missing formal definition is not a reason for false. Covered by `test_partial_answer_is_covered_and_instructions_say_so`.
+- Finding 2 fixed: `read_tool_input` raises AnswerError with the stop_reason when Claude returns no `record_answer` call (it no longer returns `{}`, which showed as not covered). Covered by `test_reply_without_tool_call_raises_answer_error_with_stop_reason` and two `read_tool_input` tests.
+- Paid tests not run in this round (no API calls made); the CEO runs them locally. Real cost of one answer is still not measured.
+- `uv run pytest -m "not paid"`: 110 passed, 5 skipped, 2 deselected.
