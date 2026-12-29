@@ -1,6 +1,5 @@
-# Dev notes, issue #6 (round 2)
+# Dev notes, issue #8 (round 3)
 
-- Finding 1 fixed: INSTRUCTIONS now say covered is true when the sections answer the question fully or in part; a missing formal definition is not a reason for false. Covered by `test_partial_answer_is_covered_and_instructions_say_so`.
-- Finding 2 fixed: `read_tool_input` raises AnswerError with the stop_reason when Claude returns no `record_answer` call (it no longer returns `{}`, which showed as not covered). Covered by `test_reply_without_tool_call_raises_answer_error_with_stop_reason` and two `read_tool_input` tests.
-- Paid tests not run in this round (no API calls made); the CEO runs them locally. Real cost of one answer is still not measured.
-- `uv run pytest -m "not paid"`: 110 passed, 5 skipped, 2 deselected.
+- QA round 2 fixes: prices set from the CEO decision (Haiku 5.5: input 0.10, output 0.50, cache write 0.125, cache read 0.01 USD per MTok; the comment says "checked 28 Dec 2026", which I did not verify). MAX_TOKENS 128 -> 1024. The PASS check uses the exact score (integer maths). The printed percent is cut to one decimal, so 1299/2000 prints 64.9%, never 65.0%.
+- Unit tests in tests/unit/test_exam_check.py updated (max_tokens, cost line, exact PASS check, cut percent). `uv run pytest -m "not paid"`: 170 passed, 5 skipped, 4 deselected, 2 failed.
+- The 2 failures are QA's strict xfail markers in tests/acceptance/test_issue_8.py (criterion 6 just-under-65 and criterion 8 dollar cost). Both now pass. QA must remove those two markers; I did not touch tests/acceptance/.
