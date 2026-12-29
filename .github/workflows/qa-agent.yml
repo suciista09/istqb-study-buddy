@@ -48,7 +48,7 @@ jobs:
             Story: issue #${{ env.ISSUE }}. Pull request: #${{ env.PR_NUM }}. Review round ${{ env.ROUND }} of ${{ env.MAX_ROUNDS }}.
           claude_args: |
             --model claude-haiku-5-5
-            --max-turns 40
+            --max-turns 60
             --allowedTools "Read,Write,Edit,Glob,Grep,Bash(uv run:*),Bash(gh issue view:*),Bash(gh pr view:*),Bash(gh pr diff:*)"
 
       - name: "Guardrail: QA may only change tests/acceptance/"
