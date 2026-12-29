@@ -7,10 +7,14 @@ to answer it from that section alone. A question must pass all three checks.
 Grading is done by code.
 
 Run with: uv run python -m app.quiz --cert CTFL [--chapter 4] [--count 5]
-Needs ANTHROPIC_API_KEY and data/processed/chunks.jsonl (see app/search.py).
+   or: uv run python -m app.quiz --exam ctfl-exam-a [--count 10] [--shuffle]
+Generated mode needs ANTHROPIC_API_KEY and data/processed/chunks.jsonl (see app/search.py).
+It also uses data/processed/exams.jsonl (see app/exams.py) for style examples, if present.
+Exam mode serves the real sample questions and makes no Claude call (see app/exam_quiz.py).
 """
 
 import argparse
+import difflib
 import random
 import sys
 from collections import Counter
@@ -19,21 +23,28 @@ from pathlib import Path
 import anthropic
 
 from app.answer import MODEL, AnswerError, format_citation, format_sections, make_client
-from app.exam_check import add_usage, ask_claude, cost_usd, new_usage, score
+from app.exam_check import EXAMS_PATH, add_usage, ask_claude, cost_usd, load_questions, new_usage, score
+from app.exam_quiz import ExamQuizError, choose_questions, count_note, exam_rows, load_exam_rows, run_exam
 from app.search import CHUNKS_PATH, SearchError, load_chunks, resolve_cert
 
 MAX_TOKENS = 1024
 ATTEMPTS_PER_QUESTION = 2
+DEFAULT_COUNT = 5
 OPTION_COUNT = 4
 LETTERS = ["a", "b", "c", "d"]
 MIN_QUOTE_WORDS = 5
 MAX_QUOTE_WORDS = 40
+STYLE_EXAMPLE_COUNT = 3
+MAX_COPY_RATIO = 0.8
+# Exams whose questions are never shown to Claude as style examples. They stay a fair test.
+HELD_OUT_EXAMS = frozenset({"ctfl-exam-d"})
 TOOL_NAME = "record_question"
 INSTRUCTIONS = """You write multiple-choice practice questions for the ISTQB syllabi.
 Use only the one numbered section the user gives you. Never use general knowledge.
 Write one question with exactly four options and exactly one correct option.
 Give a one or two sentence explanation of why the correct option is right.
 Evidence is a quote of 5 to 40 words, copied word for word from the section, that supports the correct option.
+If sample exam questions are given, copy only their style: wording, length and layout. Take the content only from the section.
 Record the question with the record_question tool."""
 TOOL = {
     "name": TOOL_NAME,
@@ -75,12 +86,26 @@ def section_key(section: dict) -> tuple:
     return (section["cert"], section["syllabus_version"], section["section"])
 
 
-def build_request(section: dict, made_before: list[str] | None = None) -> dict:
+def style_text(examples: list[dict]) -> str:
+    """Return the style examples as question text and options only. Answers are never included."""
+    blocks = []
+    for row in examples:
+        options = "\n".join(f"{letter}) {text}" for letter, text in row["options"].items())
+        blocks.append(f"{row['question']}\n{options}")
+    return "\n\n".join(blocks)
+
+
+def build_request(section: dict, made_before: list[str] | None = None,
+                  examples: list[dict] | None = None) -> dict:
     """Return the Messages API arguments for one section. The cacheable instructions come first.
 
     made_before lists the questions already made from this section, so a reused section gets a different question.
+    examples are sample exam questions (text and options only) to copy the style of.
     """
     prompt = f"Section:\n\n{format_sections([section])}\n\nWrite one question from this section only."
+    if examples:
+        prompt = (f"Sample exam questions, for style only:\n\n{style_text(examples)}\n\n"
+                  f"{prompt}")
     if made_before:
         already = "\n".join(f"- {text}" for text in made_before)
         prompt += f"\n\nThese questions were already made from this section. Write a different question on a different fact:\n{already}"
@@ -131,6 +156,17 @@ def quotes_section(raw: dict, section: dict) -> bool:
     return normalize(evidence) in normalize(section["text"])
 
 
+def is_copy(raw: dict, examples: list[dict]) -> bool:
+    """Return True if the question text is more than 80% the same as any style example's text.
+
+    Compares with difflib. autojunk is off so long questions are measured exactly.
+    """
+    text = normalize(raw["question"])
+    return any(
+        difflib.SequenceMatcher(None, text, normalize(row["question"]), autojunk=False).ratio() > MAX_COPY_RATIO
+        for row in examples)
+
+
 def self_check(client, raw: dict, section: dict, usage: dict) -> bool:
     """Return True if the chooser picks the key letter from the section alone."""
     row = {
@@ -142,21 +178,23 @@ def self_check(client, raw: dict, section: dict, usage: dict) -> bool:
     return answer["error"] is None and score(answer["picked"], [raw["correct"]])
 
 
-def make_question(client, section: dict, usage: dict,
-                  made_before: list[str] | None = None) -> tuple[dict | None, str | None]:
+def make_question(client, section: dict, usage: dict, made_before: list[str] | None = None,
+                  examples: list[dict] | None = None) -> tuple[dict | None, str | None]:
     """Return (question, None) if it passes every check, else (None, reason).
 
-    The reason is one of: "API error", "format", "evidence", "self-check".
-    made_before lists the questions already made from this section.
+    The reason is one of: "API error", "format", "copy", "evidence", "self-check".
+    made_before lists the questions already made from this section. examples are the style examples sent.
     """
     try:
-        response = client.messages.create(**build_request(section, made_before))
+        response = client.messages.create(**build_request(section, made_before, examples))
     except anthropic.APIError:
         return None, "API error"
     add_usage(usage, getattr(response, "usage", None))
     raw = read_question(response)
     if raw is None or not well_formed(raw):
         return None, "format"
+    if is_copy(raw, examples or []):
+        return None, "copy"
     if not quotes_section(raw, section):
         return None, "evidence"
     if not self_check(client, raw, section, usage):
@@ -182,12 +220,20 @@ def attempt_order(pool: list[dict], count: int, chooser) -> list[dict]:
     return order[:attempts]
 
 
+def pick_style_examples(pool: list[dict], chooser) -> list[dict]:
+    """Return up to STYLE_EXAMPLE_COUNT sample questions picked at random from the pool."""
+    if not pool:
+        return []
+    return chooser.sample(pool, min(STYLE_EXAMPLE_COUNT, len(pool)))
+
+
 def generate_questions(client, pool: list[dict], count: int, usage: dict,
-                       rng=None) -> tuple[list[dict], int, list[str]]:
+                       rng=None, style: list[dict] | None = None) -> tuple[list[dict], int, list[str]]:
     """Return (questions, attempts, rejection reasons) from random sections of the pool.
 
     Makes count x 2 attempts, one section each, and stops early at count questions.
     A reused section is sent with the questions already passed from it.
+    style is the pool of sample exam questions to pick style examples from (may be empty).
     """
     chooser = rng if rng is not None else random
     sections = attempt_order(pool, count, chooser)
@@ -197,7 +243,8 @@ def generate_questions(client, pool: list[dict], count: int, usage: dict,
         if len(questions) == count:
             break
         key = section_key(section)
-        question, reason = make_question(client, section, usage, made.get(key))
+        examples = pick_style_examples(style or [], chooser)
+        question, reason = make_question(client, section, usage, made.get(key), examples)
         if question is None:
             rejects.append(reason)
         else:
@@ -251,31 +298,70 @@ def print_cost(usage: dict) -> None:
           else f"cost: ${cost:.4f}")
 
 
+class CountAction(argparse.Action):
+    """Store --count and note that it was typed, so --exam can tell it from the default."""
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        """Store the number and set count_typed."""
+        namespace.count = values
+        namespace.count_typed = True
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Return the command line parser for the quiz."""
-    parser = argparse.ArgumentParser(description="Make and run an ISTQB practice quiz.")
-    parser.add_argument("--cert", required=True, help="the syllabus: CTFL, CT-AI, CT-GenAI")
-    parser.add_argument("--chapter", type=int, help="only sections of this chapter, e.g. 4")
-    parser.add_argument("--count", type=int, default=5, help="number of questions (default 5)")
+    parser = argparse.ArgumentParser(description="Make and run an ISTQB practice quiz, or practise on a real sample exam.")
+    parser.add_argument("--cert", help="generated quiz from the syllabus: CTFL, CT-AI, CT-GenAI")
+    parser.add_argument("--exam", help="real sample exam questions, e.g. ctfl-exam-a (no Claude call)")
+    parser.add_argument("--chapter", type=int, help="with --cert only: sections of this chapter, e.g. 4")
+    parser.add_argument("--count", type=int, default=DEFAULT_COUNT, action=CountAction,
+                        help=f"number of questions (default {DEFAULT_COUNT}; with --exam, default is the whole exam)")
+    parser.add_argument("--shuffle", action="store_true", help="with --exam only: random order")
+    parser.set_defaults(count_typed=False)
     return parser
 
 
-def main(argv: list[str] | None = None, client=None, chunks_path: Path = CHUNKS_PATH,
-         input_fn=input, rng=None) -> int:
-    """Make the quiz, run it, print the score and cost. Return an exit code."""
-    args = build_parser().parse_args(argv)
-    if args.count < 1:
-        print("error: --count must be 1 or more", file=sys.stderr)
-        return 1
+def argument_error(args: argparse.Namespace) -> str | None:
+    """Return the reason the arguments cannot be used together, or None if they are fine."""
+    if args.cert and args.exam:
+        return "use --exam or --cert, not both"
+    if not (args.cert or args.exam):
+        return "give --exam ID or --cert NAME"
+    if args.count is not None and args.count < 1:
+        return "--count must be 1 or more"
+    if args.exam and args.chapter is not None:
+        return "--chapter only works with --cert"
+    if args.cert and args.shuffle:
+        return "--shuffle only works with --exam"
+    return None
+
+
+def style_pool(exams_path: Path, cert: str) -> list[dict]:
+    """Return the sample questions of one cert that may be used as style examples.
+
+    Only pick-1 questions, and never from a held-out exam. If exams.jsonl is missing, warn once and return [].
+    """
+    if not exams_path.exists():
+        print("warning: exams.jsonl not found, so questions are written without exam style. "
+              "Run: uv run python -m app.exams", file=sys.stderr)
+        return []
+    return [row for row in load_questions(exams_path)
+            if row["cert"] == cert and row["pick"] == 1 and row["exam_id"] not in HELD_OUT_EXAMS]
+
+
+def run_cert_mode(args: argparse.Namespace, client, chunks_path: Path, input_fn, rng,
+                  exams_path: Path) -> int:
+    """Make a generated quiz from the syllabus, run it, and print the score and cost. Return an exit code."""
+    count = args.count
     usage = new_usage()
     try:
         cert = resolve_cert(args.cert)
         pool = select_sections(load_chunks(chunks_path), cert, args.chapter)
         if not pool:
             raise QuizError(f"no {cert} sections in chapter {args.chapter}. Try another chapter or leave out --chapter.")
+        examples = style_pool(exams_path, cert)
         if client is None:
             client = make_client()
-        questions, attempts, rejects = generate_questions(client, pool, args.count, usage, rng)
+        questions, attempts, rejects = generate_questions(client, pool, count, usage, rng, examples)
     except (SearchError, AnswerError, QuizError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
@@ -292,6 +378,37 @@ def main(argv: list[str] | None = None, client=None, chunks_path: Path = CHUNKS_
             code = 1
     print_cost(usage)
     return code
+
+
+def run_exam_mode(args: argparse.Namespace, input_fn, rng, exams_path: Path) -> int:
+    """Serve a real sample exam, run it, and print the score. No Claude call, so the cost is $0.0000."""
+    try:
+        exam = exam_rows(load_exam_rows(exams_path), args.exam)
+    except ExamQuizError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    count = args.count if args.count_typed else None
+    note = count_note(count, len(exam))
+    if note:
+        print(note)
+    chooser = rng if rng is not None else random
+    questions = choose_questions(exam, count, args.shuffle, chooser)
+    code = run_exam(args.exam, questions, input_fn)
+    print_cost(new_usage())
+    return code
+
+
+def main(argv: list[str] | None = None, client=None, chunks_path: Path = CHUNKS_PATH,
+         input_fn=input, rng=None, exams_path: Path = EXAMS_PATH) -> int:
+    """Run the quiz for --exam or --cert and return an exit code."""
+    args = build_parser().parse_args(argv)
+    error = argument_error(args)
+    if error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    if args.exam:
+        return run_exam_mode(args, input_fn, rng, exams_path)
+    return run_cert_mode(args, client, chunks_path, input_fn, rng, exams_path)
 
 
 if __name__ == "__main__":

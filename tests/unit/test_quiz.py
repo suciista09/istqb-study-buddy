@@ -9,14 +9,17 @@ import pytest
 
 from app.answer import MODEL
 from app.quiz import (
+    HELD_OUT_EXAMS,
     attempt_order,
     build_request,
     format_rejects,
     generate_questions,
+    is_copy,
     main,
     make_question,
     quotes_section,
     select_sections,
+    style_pool,
     well_formed,
 )
 from app.exam_check import new_usage
@@ -344,21 +347,142 @@ def test_cost_is_printed_when_the_quiz_stops_early(one_section_file, capsys):
     assert "cost: " in captured.out
 
 
+class RecordingClient:
+    """Passes every call to the real client and keeps the requests, so a paid test can inspect them."""
+
+    def __init__(self, real):
+        self.real = real
+        self.requests = []
+        self.messages = SimpleNamespace(create=self.create)
+
+    def create(self, **kwargs):
+        """Record the request, then send it to the real API."""
+        self.requests.append(kwargs)
+        return self.real.messages.create(**kwargs)
+
+
 @pytest.mark.paid
-def test_two_real_ctfl_questions_pass_the_checks(tmp_path):
-    """Calls the real API for 2 CTFL questions. Needs data/processed/chunks.jsonl."""
+def test_two_real_ctfl_questions_pass_the_checks_and_never_use_held_out_style(tmp_path):
+    """Calls the real API for 2 CTFL questions. Needs data/processed/chunks.jsonl and exams.jsonl.
+
+    Also checks that no style example from a held-out exam (ctfl-exam-d) was sent.
+    """
     from app.answer import make_client
+    from app.exam_check import EXAMS_PATH, load_questions
     from app.quiz import select_sections as pick_pool
     from app.search import CHUNKS_PATH, load_chunks
 
     if not CHUNKS_PATH.exists():
         pytest.skip("needs data/processed/chunks.jsonl")
     pool = pick_pool(load_chunks(), "CTFL", None)
+    style = style_pool(EXAMS_PATH, "CTFL") if EXAMS_PATH.exists() else []
+    held_out = [row["question"] for row in load_questions(EXAMS_PATH) if row["exam_id"] in HELD_OUT_EXAMS] \
+        if EXAMS_PATH.exists() else []
+    recorder = RecordingClient(make_client())
     usage = new_usage()
-    questions, _, _ = generate_questions(make_client(), pool, 2, usage)
+    questions, _, _ = generate_questions(recorder, pool, 2, usage, None, style)
     assert questions, "no question passed the checks"
     for question in questions:
         assert len(question["options"]) == 4 and len(set(question["options"])) == 4
         assert question["correct"] in "abcd"
         assert question["citation"].startswith("CTFL ")
     assert usage["input_tokens"] > 0
+    for request in recorder.requests:
+        style_block = request["messages"][0]["content"].split("Section:")[0]
+        assert not any(text in style_block for text in held_out)
+
+
+def sample_row(exam_id, number, question, pick=1, cert="CTFL"):
+    """Return a made-up sample exam row with fixed options. Its answer is never sent to Claude."""
+    return {"exam_id": exam_id, "cert": cert, "number": number, "question": question,
+            "options": {"a": "One", "b": "Two", "c": "Three", "d": "Four"}, "pick": pick, "correct": ["b"]}
+
+
+STYLE_ROWS = [
+    sample_row("ctfl-exam-a", 1, "Style one: which option is right?"),
+    sample_row("ctfl-exam-a", 2, "Style two: which option is right?"),
+    sample_row("ctfl-exam-b", 1, "Style three: which option is right?"),
+    sample_row("ctfl-exam-a", 3, "Pick two style question?", pick=2),
+    sample_row("ctfl-exam-d", 1, "Held out: which option is right?"),
+    sample_row("CT-AI", 1, "AI style: which option is right?", cert="CT-AI"),
+]
+
+
+@pytest.fixture
+def style_file(tmp_path):
+    path = tmp_path / "exams.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in STYLE_ROWS) + "\n", encoding="utf-8")
+    return path
+
+
+def test_held_out_list_is_the_one_constant():
+    assert HELD_OUT_EXAMS == {"ctfl-exam-d"}
+
+
+def test_style_pool_is_pick_one_same_cert_and_not_held_out(style_file):
+    pool = style_pool(style_file, "CTFL")
+    assert [row["question"] for row in pool] == [
+        "Style one: which option is right?", "Style two: which option is right?",
+        "Style three: which option is right?"]
+
+
+def test_style_examples_are_sent_as_text_and_options_only(style_file):
+    client = FakeClient([GOOD, PICK_B])
+    generate_questions(client, [SECTION], 1, new_usage(), random.Random(0), style_pool(style_file, "CTFL"))
+    prompt = client.requests[0]["messages"][0]["content"]
+    assert prompt.count("Style ") == 3
+    assert "Style one: which option is right?\na) One\nb) Two\nc) Three\nd) Four" in prompt
+    assert "Pick two style" not in prompt and "AI style" not in prompt
+
+
+def test_held_out_exam_is_never_sent_as_a_style_example(style_file):
+    client = FakeClient([GOOD, PICK_B] * 3)
+    generate_questions(client, [SECTION], 3, new_usage(), random.Random(0), style_pool(style_file, "CTFL"))
+    for request in client.requests:
+        assert "Held out" not in request["messages"][0]["content"]
+
+
+def test_instructions_tell_claude_to_copy_style_only():
+    assert "copy only their style" in build_request(SECTION)["system"][0]["text"]
+
+
+def test_no_style_examples_means_no_sample_block():
+    assert "Sample exam questions" not in build_request(SECTION, None, [])["messages"][0]["content"]
+
+
+def test_question_copied_from_a_style_example_is_rejected(style_file):
+    copy = {**GOOD, "question": "Style one: which option is right?"}
+    client = FakeClient([copy])
+    examples = style_pool(style_file, "CTFL")[:1]
+    assert make_question(client, SECTION, new_usage(), None, examples) == (None, "copy")
+    assert len(client.requests) == 1
+
+
+def test_copy_check_uses_a_difflib_ratio_above_80_percent():
+    example = [sample_row("ctfl-exam-a", 1, "Which statement about test oracles is true in this syllabus?")]
+    near = {**GOOD, "question": "Which statement about test oracles is true in this syllabus, please?"}
+    other = {**GOOD, "question": "What does equivalence partitioning divide the input data into?"}
+    assert is_copy(near, example) is True
+    assert is_copy(other, example) is False
+    assert is_copy(GOOD, []) is False
+
+
+def test_copy_reject_is_counted_in_the_reasons(style_file):
+    copy = {**GOOD, "question": "Style two: which option is right?"}
+    client = FakeClient([copy, GOOD, PICK_B])
+    questions, attempts, rejects = generate_questions(client, [SECTION], 1, new_usage(), random.Random(0),
+                                                      style_pool(style_file, "CTFL"))
+    assert len(questions) == 1 and rejects == ["copy"] and attempts == 2
+    assert format_rejects(attempts, rejects) == "rejected 1 of 2 attempts: 1 copy"
+
+
+def test_missing_exams_file_warns_once_and_still_makes_questions(one_section_file, tmp_path, capsys):
+    client = FakeClient([GOOD, PICK_B, GOOD, PICK_B])
+    code = main(["--cert", "CTFL", "--count", "2"], client=client, chunks_path=one_section_file,
+                input_fn=FakeInput(["b", "b"]), rng=random.Random(1), exams_path=tmp_path / "missing.jsonl")
+    captured = capsys.readouterr()
+    assert code == 0
+    assert captured.err.count("warning") == 1
+    assert "Sample exam questions" not in client.requests[0]["messages"][0]["content"]
+
+
