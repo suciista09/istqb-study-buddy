@@ -9,6 +9,7 @@ import pytest
 
 from app.answer import MODEL
 from app.quiz import (
+    attempt_order,
     build_request,
     format_rejects,
     generate_questions,
@@ -264,12 +265,12 @@ def test_invalid_letter_is_asked_again(one_section_file, capsys):
 
 
 def test_no_question_passing_is_an_error(one_section_file, capsys):
-    client = FakeClient([None] * 2)
+    client = FakeClient([None] * 4)
     code = main(["--cert", "CTFL", "--count", "2"], client=client, chunks_path=one_section_file,
                 input_fn=FakeInput([]), rng=random.Random(1))
     captured = capsys.readouterr()
     assert code == 1
-    assert "rejected 2 of 2 attempts: 2 format" in captured.out
+    assert "rejected 4 of 4 attempts: 4 format" in captured.out
     assert "no question passed" in captured.err
 
 
@@ -288,6 +289,38 @@ def test_small_pool_is_reused_so_count_questions_are_still_made():
     assert len(questions) == 5 and attempts == 5 and rejects == []
 
 
+def test_pool_just_above_count_still_makes_count_times_two_attempts():
+    """Six sections, count 5: all 10 attempts are made, so two rejects still leave 4+ questions possible."""
+    pool = [dict(SECTION, section=f"1.4.{n}") for n in range(6)]
+    client = FakeClient([None] * 10)
+    _, attempts, rejects = generate_questions(client, pool, 5, new_usage(), random.Random(0))
+    assert attempts == 10 and len(rejects) == 10
+
+
+def test_each_section_comes_up_once_before_any_repeats():
+    pool = [dict(SECTION, section=f"1.4.{n}") for n in range(3)]
+    order = attempt_order(pool, 2, random.Random(3))
+    assert len(order) == 4
+    assert sorted(s["section"] for s in order[:3]) == ["1.4.0", "1.4.1", "1.4.2"]
+
+
+def test_reused_section_is_sent_with_the_questions_already_made_from_it():
+    client = FakeClient([GOOD, PICK_B, GOOD, PICK_B])
+    generate_questions(client, [SECTION], 2, new_usage(), random.Random(0))
+    first, second = client.requests[0], client.requests[2]
+    assert "already made" not in first["messages"][0]["content"]
+    assert "What is a test oracle?" in second["messages"][0]["content"]
+    assert "already made" in second["messages"][0]["content"]
+
+
+def test_rejected_questions_are_not_sent_back_as_already_made():
+    bad = {**GOOD, "correct": "e"}
+    client = FakeClient([bad, GOOD, PICK_B, GOOD, PICK_B])
+    generate_questions(client, [SECTION], 2, new_usage(), random.Random(0))
+    assert "already made" not in client.requests[1]["messages"][0]["content"]
+    assert "already made" in client.requests[3]["messages"][0]["content"]
+
+
 def test_empty_pool_makes_no_attempts():
     client = FakeClient([])
     assert generate_questions(client, [], 2, new_usage(), random.Random(0)) == ([], 0, [])
@@ -295,7 +328,7 @@ def test_empty_pool_makes_no_attempts():
 
 
 def test_cost_is_printed_when_no_question_passes(one_section_file, capsys):
-    client = FakeClient([None] * 2)
+    client = FakeClient([None] * 2)  # --count 1 makes 2 attempts
     main(["--cert", "CTFL", "--count", "1"], client=client, chunks_path=one_section_file,
          input_fn=FakeInput([]), rng=random.Random(1))
     assert "cost: " in capsys.readouterr().out

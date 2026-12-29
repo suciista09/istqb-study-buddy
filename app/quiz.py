@@ -70,18 +70,27 @@ def select_sections(chunks: list[dict], cert: str, chapter: int | None) -> list[
     return pool
 
 
-def build_request(section: dict) -> dict:
-    """Return the Messages API arguments for one section. The cacheable instructions come first."""
+def section_key(section: dict) -> tuple:
+    """Return the identity of a section: its syllabus, version and section number."""
+    return (section["cert"], section["syllabus_version"], section["section"])
+
+
+def build_request(section: dict, made_before: list[str] | None = None) -> dict:
+    """Return the Messages API arguments for one section. The cacheable instructions come first.
+
+    made_before lists the questions already made from this section, so a reused section gets a different question.
+    """
+    prompt = f"Section:\n\n{format_sections([section])}\n\nWrite one question from this section only."
+    if made_before:
+        already = "\n".join(f"- {text}" for text in made_before)
+        prompt += f"\n\nThese questions were already made from this section. Write a different question on a different fact:\n{already}"
     return {
         "model": MODEL,
         "max_tokens": MAX_TOKENS,
         "system": [{"type": "text", "text": INSTRUCTIONS, "cache_control": {"type": "ephemeral"}}],
         "tools": [TOOL],
         "tool_choice": {"type": "tool", "name": TOOL_NAME},
-        "messages": [{
-            "role": "user",
-            "content": f"Section:\n\n{format_sections([section])}\n\nWrite one question from this section only.",
-        }],
+        "messages": [{"role": "user", "content": prompt}],
     }
 
 
@@ -133,13 +142,15 @@ def self_check(client, raw: dict, section: dict, usage: dict) -> bool:
     return answer["error"] is None and score(answer["picked"], [raw["correct"]])
 
 
-def make_question(client, section: dict, usage: dict) -> tuple[dict | None, str | None]:
+def make_question(client, section: dict, usage: dict,
+                  made_before: list[str] | None = None) -> tuple[dict | None, str | None]:
     """Return (question, None) if it passes every check, else (None, reason).
 
     The reason is one of: "API error", "format", "evidence", "self-check".
+    made_before lists the questions already made from this section.
     """
     try:
-        response = client.messages.create(**build_request(section))
+        response = client.messages.create(**build_request(section, made_before))
     except anthropic.APIError:
         return None, "API error"
     add_usage(usage, getattr(response, "usage", None))
@@ -155,16 +166,14 @@ def make_question(client, section: dict, usage: dict) -> tuple[dict | None, str 
 
 
 def attempt_order(pool: list[dict], count: int, chooser) -> list[dict]:
-    """Return up to count x 2 sections to try, in random order.
+    """Return count x 2 sections to try.
 
-    Sections are distinct when the pool has at least count of them. A smaller pool is
-    passed through in shuffled rounds, so its sections repeat and count questions are still possible.
+    The pool is shuffled and used once, then shuffled and used again, so every section
+    comes up once before any section is reused. An empty pool gives no attempts.
     """
     attempts = count * ATTEMPTS_PER_QUESTION
     if not pool:
         return []
-    if len(pool) >= count:
-        return chooser.sample(pool, min(len(pool), attempts))
     order: list[dict] = []
     while len(order) < attempts:
         batch = list(pool)
@@ -177,19 +186,23 @@ def generate_questions(client, pool: list[dict], count: int, usage: dict,
                        rng=None) -> tuple[list[dict], int, list[str]]:
     """Return (questions, attempts, rejection reasons) from random sections of the pool.
 
-    Makes at most count x 2 attempts, one random section each, and stops early at count questions.
+    Makes count x 2 attempts, one section each, and stops early at count questions.
+    A reused section is sent with the questions already passed from it.
     """
     chooser = rng if rng is not None else random
     sections = attempt_order(pool, count, chooser)
     questions, rejects = [], []
+    made: dict[tuple, list[str]] = {}
     for section in sections:
         if len(questions) == count:
             break
-        question, reason = make_question(client, section, usage)
+        key = section_key(section)
+        question, reason = make_question(client, section, usage, made.get(key))
         if question is None:
             rejects.append(reason)
         else:
             questions.append(question)
+            made.setdefault(key, []).append(question["question"])
     return questions, len(rejects) + len(questions), rejects
 
 
