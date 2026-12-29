@@ -26,12 +26,12 @@ EXAMS_PATH = ROOT / "data" / "processed" / "exams.jsonl"
 RESULTS_PATH = ROOT / "results" / "exam_check.jsonl"
 TOP_K = 5
 PASS_PERCENT = 65
-MAX_TOKENS = 128
+MAX_TOKENS = 1024
 TOOL_NAME = "record_choice"
 LETTERS = ["a", "b", "c", "d", "e"]
-# USD per million tokens: input, output, cache write, cache read. Left unset until
-# confirmed against the current pricing page. Until then the run prints token counts only.
-PRICE_PER_MTOK: dict[str, float] | None = None
+# Claude Haiku 5.5, prompts up to 100K tokens, checked 28 Dec 2026.
+# USD per million tokens: input, output, cache write, cache read.
+PRICE_PER_MTOK: dict[str, float] | None = {"input": 0.10, "output": 0.50, "cache_write": 0.125, "cache_read": 0.01}
 INSTRUCTIONS = """You answer ISTQB sample exam questions.
 Use only the numbered sections the user gives you. Never use general knowledge.
 Pick the option letter or letters the sections support. If the question says Select TWO, pick exactly two.
@@ -161,11 +161,16 @@ def check_question(client, row: dict, usage: dict, path: Path = CHUNKS_PATH) -> 
 
 
 def summarize(results: list[dict]) -> dict:
-    """Return {total, right, percent, passed} for a list of results from one exam."""
+    """Return {total, right, percent, passed} for a list of results from one exam.
+
+    The PASS check uses the exact score (integer maths). The printed percent is cut
+    (not rounded) to one decimal, so 1299 of 2000 shows 64.9%, never 65.0%.
+    """
     total = len(results)
     right = sum(1 for result in results if result["right"])
-    percent = round(100 * right / total, 1) if total else 0.0
-    return {"total": total, "right": right, "percent": percent, "passed": percent >= PASS_PERCENT}
+    percent = (1000 * right // total) / 10 if total else 0.0
+    passed = total > 0 and 100 * right >= PASS_PERCENT * total
+    return {"total": total, "right": right, "percent": percent, "passed": passed}
 
 
 def format_summary(exam_id: str, summary: dict) -> str:

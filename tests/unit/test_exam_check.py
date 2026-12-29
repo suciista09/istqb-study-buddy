@@ -73,7 +73,7 @@ def test_request_uses_haiku_cached_instructions_and_forced_tool(chunks_file):
     assert request["model"] == MODEL == "claude-haiku-5-5"
     assert request["system"][0]["cache_control"] == {"type": "ephemeral"}
     assert request["tool_choice"] == {"type": "tool", "name": "record_choice"}
-    assert request["max_tokens"] <= 256
+    assert request["max_tokens"] == 1024
 
 
 def test_only_top_five_sections_of_the_question_cert_are_sent(tmp_path):
@@ -152,6 +152,22 @@ def test_summary_passes_at_65_percent_and_fails_below():
     assert summarize(failing)["passed"] is False
 
 
+def test_summary_pass_check_uses_exact_score_not_rounded_percent():
+    just_under = [{"right": True}] * 1299 + [{"right": False}] * 701
+    assert summarize(just_under)["passed"] is False
+    assert summarize([{"right": True}] * 1300 + [{"right": False}] * 700)["passed"] is True
+
+
+def test_printed_percent_is_cut_not_rounded_up_to_a_pass():
+    just_under = [{"right": True}] * 1299 + [{"right": False}] * 701
+    assert summarize(just_under)["percent"] == 64.9
+    assert summarize(just_under)["passed"] is False
+
+
+def test_empty_summary_does_not_pass():
+    assert summarize([])["passed"] is False
+
+
 def test_select_questions_limits_each_exam_and_filters_by_exam():
     rows = [{**ROW, "exam_id": "a", "number": n} for n in range(1, 4)]
     rows += [{**ROW, "exam_id": "b", "number": n} for n in range(1, 4)]
@@ -186,7 +202,7 @@ def test_main_writes_results_without_question_text(tmp_path, chunks_file, capsys
     assert "What is a test oracle" not in results.read_text(encoding="utf-8")
     printed = capsys.readouterr().out
     assert "demo-exam: 1/2 right, 50.0% FAIL" in printed
-    assert "cost: prices not set" in printed
+    assert "cost: $" in printed
 
 
 def test_main_reports_missing_exams_file(tmp_path, capsys):
