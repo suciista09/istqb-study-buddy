@@ -372,11 +372,12 @@ def test_real_question_through_api_ask():
     from app.web import create_app as real_app
 
     api = TestClient(real_app())
-    response = api.post("/api/ask", json={"question": "what is a test oracle", "cert": "CTFL"})
+    response = api.post("/api/ask", json={"question": "what are the seven testing principles", "cert": "CTFL"})
     if response.status_code == 409:
         pytest.skip(response.json()["error"])
     body = response.json()
     assert response.status_code == 200
     assert body["covered"] is True
     assert body["citations"]
+    assert any(citation["cert"] == "CTFL" for citation in body["citations"])
     assert body["cost_usd"] > 0
