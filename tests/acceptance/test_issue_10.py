@@ -138,13 +138,21 @@ def test_criterion_1_chapter_limits_the_sections_sent_to_claude(tmp_path, capsys
         assert "CTFL 4.0.1, 1.4.3" not in text and "CT-AI" not in text
 
 
-@pytest.mark.xfail(strict=True, reason="gap: small pool yields fewer than count questions")
 def test_criterion_1_small_chapter_still_makes_count_questions(tmp_path):
     """A pool smaller than count (here 2 sections, count 5) should still make 5 questions."""
     pool = same_text(2)
     client = AlwaysClient([])
     questions, _, _ = generate_questions(client, pool, 5, new_usage(), random.Random(0))
     assert len(questions) == 5
+
+
+@pytest.mark.xfail(strict=True, reason="gap: pool of count..2*count-1 sections stops at its own size, not count x 2")
+def test_criterion_1_pool_just_above_count_still_uses_count_times_two_attempts():
+    """Six sections, count 5: up to 10 attempts are allowed, so all 10 should be made when every attempt fails."""
+    pool = same_text(6)
+    client = FakeClient([None] * 10)
+    _, attempts, _ = generate_questions(client, pool, 5, new_usage(), random.Random(0))
+    assert attempts == 10
 
 
 # --- Criterion 2: 4 options, one correct letter, explanation, citation; made with a tool call
@@ -296,13 +304,31 @@ def test_criterion_9_prints_cost_after_a_normal_run(tmp_path, capsys):
     assert "cost: $" in capsys.readouterr().out
 
 
-@pytest.mark.xfail(strict=True, reason="gap: cost not printed when no question passes the checks")
 def test_criterion_9_prints_cost_even_when_no_question_passes(tmp_path, capsys):
     """Money is spent on the attempts even if none passes, so the total cost should still print."""
     chunks = write_chunks(tmp_path / "chunks.jsonl", [SEC_143])
     main(["--cert", "CTFL", "--count", "1"], client=FakeClient([None, None]), chunks_path=chunks,
          input_fn=FakeInput([]), rng=random.Random(0))
     assert "cost:" in capsys.readouterr().out
+
+
+class BigUsageClient(AlwaysClient):
+    """Like AlwaysClient, but each call reports one million input tokens and no output tokens."""
+
+    def create(self, **kwargs):
+        """Return the usual reply with a one-million-token input count."""
+        response = super().create(**kwargs)
+        response.usage.input_tokens = 1_000_000
+        response.usage.output_tokens = 0
+        return response
+
+
+def test_criterion_9_cost_uses_the_prices_in_exam_check(tmp_path, capsys):
+    """One question = 2 calls (write + self-check), 1M input tokens each, at $0.10 per MTok input = $0.2000."""
+    chunks = write_chunks(tmp_path / "chunks.jsonl", [SEC_143])
+    main(["--cert", "CTFL", "--count", "1"], client=BigUsageClient([]), chunks_path=chunks,
+         input_fn=FakeInput(["b"]), rng=random.Random(0))
+    assert "cost: $0.2000" in capsys.readouterr().out
 
 
 # --- Criterion 10: unit tests use a fake client and fake input; one paid test exists
