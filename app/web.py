@@ -1,6 +1,7 @@
 """A small local web API for the study buddy, on http://127.0.0.1:8000 only.
 
 Routes:
+  GET  /                              the study page (app/web/index.html): Ask, Practice quiz, Exam check
   GET  /health
   POST /api/ask                       answer a question (app/answer.py), with cost_usd
   POST /api/quiz/start                make a cert quiz (Claude) or serve an exam (no Claude)
@@ -26,7 +27,7 @@ from typing import Literal
 import uvicorn
 from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
 from app.answer import AnswerError, answer, make_client
@@ -42,6 +43,7 @@ EXAMS_HELP = "uv run python -m app.exams"
 RESULTS_HELP = "uv run python -m app.exam_check"
 PASS_WORD = "PASS"
 FAIL_WORD = "FAIL"
+PAGE_PATH = Path(__file__).resolve().parent / "web" / "index.html"
 
 
 class WebError(Exception):
@@ -316,6 +318,11 @@ def create_app(client=None, paths: Paths = Paths(), rng=None) -> FastAPI:
     async def search_error(_request, error: SearchError):
         """Return a search problem as JSON {error} with status 400."""
         return JSONResponse({"error": str(error)}, status_code=400)
+
+    @app.get("/", response_class=HTMLResponse)
+    def get_page() -> str:
+        """Serve the study page. It is one static HTML file with inline CSS and JavaScript."""
+        return PAGE_PATH.read_text(encoding="utf-8")
 
     @app.get("/health")
     def health() -> dict:
