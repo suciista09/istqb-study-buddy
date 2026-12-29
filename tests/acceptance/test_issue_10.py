@@ -146,7 +146,6 @@ def test_criterion_1_small_chapter_still_makes_count_questions(tmp_path):
     assert len(questions) == 5
 
 
-@pytest.mark.xfail(strict=True, reason="gap: pool of count..2*count-1 sections stops at its own size, not count x 2")
 def test_criterion_1_pool_just_above_count_still_uses_count_times_two_attempts():
     """Six sections, count 5: up to 10 attempts are allowed, so all 10 should be made when every attempt fails."""
     pool = same_text(6)
@@ -240,13 +239,19 @@ def test_criterion_6_makes_at_most_count_times_two_attempts():
 
 
 def test_criterion_6_run_says_how_many_were_rejected_and_why(tmp_path, capsys):
-    """Three CTFL sections, count 2: attempt 1 fails format, attempt 2 fails self-check, attempt 3 passes."""
+    """Three CTFL sections, count 2, 4 attempts allowed.
+
+    Attempt 1 fails format, attempt 2 fails self-check, attempt 3 passes, attempt 4 fails format.
+    The run stops at 4 attempts with one question, so it shows 1 question and the reject counts.
+    """
     chunks = write_chunks(tmp_path / "chunks.jsonl", same_text(3))
-    client = FakeClient([bad(correct="e"), GOOD, PICK_A, GOOD, PICK_B])
-    main(["--cert", "CTFL", "--count", "2"], client=client, chunks_path=chunks,
-         input_fn=FakeInput(["b"]), rng=random.Random(0))
+    client = FakeClient([bad(correct="e"), GOOD, PICK_A, GOOD, PICK_B, bad(correct="e")])
+    code = main(["--cert", "CTFL", "--count", "2"], client=client, chunks_path=chunks,
+                input_fn=FakeInput(["b"]), rng=random.Random(0))
     out = capsys.readouterr().out
-    assert "rejected 2 of 3 attempts: 1 format, 1 self-check" in out
+    assert code == 0
+    assert len(client.requests) == 6  # 4 generation attempts, plus 2 self-checks
+    assert "rejected 3 of 4 attempts: 2 format, 1 self-check" in out
     assert "Score: 1/1" in out
 
 
@@ -342,3 +347,40 @@ def test_criterion_10_unit_tests_have_one_paid_test_for_real_questions():
 def test_criterion_10_unit_tests_cover_an_evidence_quote_not_in_the_section():
     text = (REPO / "tests" / "unit" / "test_quiz.py").read_text(encoding="utf-8")
     assert "def test_evidence_not_in_section_is_rejected" in text
+
+
+# --- Edge cases the story implies
+
+def test_edge_missing_chunks_file_gives_error_and_exit_code_1(tmp_path, capsys):
+    code = main(["--cert", "CTFL"], client=FakeClient([]), chunks_path=tmp_path / "missing.jsonl",
+                input_fn=FakeInput([]))
+    assert code == 1
+    assert "not found" in capsys.readouterr().err
+
+
+def test_edge_count_below_one_gives_error_and_exit_code_1(tmp_path, capsys):
+    chunks = write_chunks(tmp_path / "chunks.jsonl", [SEC_143])
+    code = main(["--cert", "CTFL", "--count", "0"], client=FakeClient([]), chunks_path=chunks,
+                input_fn=FakeInput([]))
+    assert code == 1
+    assert "--count must be 1 or more" in capsys.readouterr().err
+
+
+def test_edge_invalid_letter_is_asked_again_and_not_counted(tmp_path, capsys):
+    chunks = write_chunks(tmp_path / "chunks.jsonl", [SEC_143])
+    code = main(["--cert", "CTFL", "--count", "1"], client=FakeClient([GOOD, PICK_B]), chunks_path=chunks,
+                input_fn=FakeInput(["z", "B"]), rng=random.Random(0))
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "Please type a, b, c or d." in out
+    assert "Score: 1/1" in out
+
+
+def test_edge_input_ends_mid_quiz_stops_with_exit_code_1_and_still_prints_cost(tmp_path, capsys):
+    chunks = write_chunks(tmp_path / "chunks.jsonl", same_text(2))
+    code = main(["--cert", "CTFL", "--count", "2"], client=FakeClient([GOOD, PICK_B, GOOD, PICK_B]),
+                chunks_path=chunks, input_fn=FakeInput([]), rng=random.Random(0))
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "quiz stopped early" in captured.err
+    assert "cost:" in captured.out
