@@ -273,8 +273,6 @@ def test_criterion_6_pass_at_65_percent_and_fail_below():
     assert format_summary(EXAM_ID, below).endswith("60.0% FAIL")
 
 
-@pytest.mark.xfail(strict=True, reason="QA finding: summarize() rounds the percent to one decimal "
-                   "before the PASS check, so 64.95% (1299 of 2000) prints 65.0% and passes.")
 def test_criterion_6_just_under_65_percent_does_not_pass():
     result = summarize([{"right": True}] * 1299 + [{"right": False}] * 701)
 
@@ -317,8 +315,6 @@ def test_criterion_8_prints_token_totals_summed_from_usage(tmp_path, capsys):
     assert "tokens: input 200, output 10" in out
 
 
-@pytest.mark.xfail(strict=True, reason="QA finding: app/exam_check.py prints token counts and "
-                   "'cost not computed' because PRICE_PER_MTOK is None; no dollar cost is printed.")
 def test_criterion_8_prints_total_cost_in_dollars(tmp_path, capsys):
     exams = write_exams(tmp_path / "exams.jsonl", [make_question_row(1)])
     client = FakeClient(always(["c"]))
