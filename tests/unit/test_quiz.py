@@ -426,6 +426,20 @@ def test_style_pool_is_pick_one_same_cert_and_not_held_out(style_file):
         "Style three: which option is right?"]
 
 
+def test_question_repeated_from_held_out_exam_is_not_a_style_example(tmp_path):
+    rows = [
+        sample_row("ctfl-exam-d", 1, "Repeated:  Which option is RIGHT?"),
+        sample_row("ctfl-exam-b", 1, "repeated: which option is right?"),
+        sample_row("ctfl-exam-c", 1, "Only in exam c: which option is right?"),
+        sample_row("ctfl-exam-b", 2, "Only in exam b: which option is right?"),
+    ]
+    path = tmp_path / "exams.jsonl"
+    path.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    pool = style_pool(path, "CTFL")
+    assert [row["question"] for row in pool] == [
+        "Only in exam c: which option is right?", "Only in exam b: which option is right?"]
+
+
 def test_style_examples_are_sent_as_text_and_options_only(style_file):
     client = FakeClient([GOOD, PICK_B])
     generate_questions(client, [SECTION], 1, new_usage(), random.Random(0), style_pool(style_file, "CTFL"))

@@ -335,17 +335,27 @@ def argument_error(args: argparse.Namespace) -> str | None:
     return None
 
 
+def held_out_texts(rows: list[dict]) -> set[str]:
+    """Return the normalized question text of every question in a held-out exam."""
+    return {normalize(row["question"]) for row in rows if row["exam_id"] in HELD_OUT_EXAMS}
+
+
 def style_pool(exams_path: Path, cert: str) -> list[dict]:
     """Return the sample questions of one cert that may be used as style examples.
 
-    Only pick-1 questions, and never from a held-out exam. If exams.jsonl is missing, warn once and return [].
+    Only pick-1 questions, never from a held-out exam, and never a question whose text
+    also appears in a held-out exam (ISTQB reuses some questions across exams).
+    If exams.jsonl is missing, warn once and return [].
     """
     if not exams_path.exists():
         print("warning: exams.jsonl not found, so questions are written without exam style. "
               "Run: uv run python -m app.exams", file=sys.stderr)
         return []
-    return [row for row in load_questions(exams_path)
-            if row["cert"] == cert and row["pick"] == 1 and row["exam_id"] not in HELD_OUT_EXAMS]
+    rows = load_questions(exams_path)
+    banned = held_out_texts(rows)
+    return [row for row in rows
+            if row["cert"] == cert and row["pick"] == 1 and row["exam_id"] not in HELD_OUT_EXAMS
+            and normalize(row["question"]) not in banned]
 
 
 def run_cert_mode(args: argparse.Namespace, client, chunks_path: Path, input_fn, rng,
