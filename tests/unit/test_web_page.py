@@ -61,3 +61,29 @@ def test_page_inserts_api_text_as_text_only(tmp_path):
     assert "innerHTML" not in html
     assert "insertAdjacentHTML" not in html
     assert "outerHTML" not in html
+
+
+def shared_control_rule(html: str) -> str:
+    """Return the body of the CSS rule that styles text, number, select and button together."""
+    style = re.search(r"<style>(.*?)</style>", html, re.DOTALL).group(1)
+    style = re.sub(r"/\*.*?\*/", "", style, flags=re.DOTALL)
+    wanted = {"input[type=text]", "input[type=number]", "select", "button"}
+    for selectors, body in re.findall(r"([^{}]+)\{([^}]*)\}", style):
+        names = {part.strip() for part in selectors.split(",")}
+        if wanted <= names:
+            return body
+    raise AssertionError("no CSS rule styles text, number, select and button together")
+
+
+def test_css_gives_inputs_selects_and_buttons_one_height(tmp_path):
+    body = shared_control_rule(page_text(tmp_path))
+    assert "height: 2.5rem" in body
+    assert "box-sizing: border-box" in body
+    assert "border: 1px solid" in body
+    assert "border-radius: 6px" in body
+
+
+def test_css_keeps_checkbox_and_radio_labels_on_one_line(tmp_path):
+    html = page_text(tmp_path)
+    assert "label:has(> input[type=checkbox])" in html
+    assert "label:has(> input[type=radio])" in html

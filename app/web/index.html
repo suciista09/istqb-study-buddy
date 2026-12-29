@@ -14,12 +14,20 @@
                border-bottom: 3px solid transparent; }
   nav.tabs a.active { border-bottom-color: #1a4fa0; font-weight: 600; }
   label { display: block; margin: 0.4rem 0; }
-  input[type=text], input[type=number], select { font: inherit; padding: 0.35rem; }
-  input[type=text] { width: 100%; box-sizing: border-box; }
-  button { font: inherit; padding: 0.4rem 1rem; cursor: pointer; }
+  /* One shared look for every text box, number box, dropdown and button. */
+  input[type=text], input[type=number], select, button {
+    font: inherit; box-sizing: border-box; height: 2.5rem; padding: 0 0.75rem;
+    border: 1px solid #888; border-radius: 6px;
+  }
+  input[type=text] { width: 100%; }
+  button { cursor: pointer; }
   button:disabled { cursor: default; opacity: 0.55; }
   .row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: flex-end; }
-  .row label { margin: 0; }
+  .row label { display: flex; flex-direction: column; gap: 0.25rem; margin: 0; }
+  /* Radio and checkbox labels: text beside the box, on one line, no fixed height. */
+  label:has(> input[type=radio]), label:has(> input[type=checkbox]) {
+    display: flex; flex-direction: row; align-items: center; gap: 0.4rem;
+  }
   .card { border: 1px solid #ccc; border-radius: 6px; padding: 1rem; margin-top: 1rem; }
   .chip { display: inline-block; border: 1px solid #888; border-radius: 12px; padding: 0.1rem 0.6rem;
           margin: 0.2rem 0.3rem 0.2rem 0; font-size: 0.9rem; }

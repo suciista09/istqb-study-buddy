@@ -2,3 +2,5 @@ Issue #16 (web page), round 1. app/web.py serves app/web/index.html at GET / (re
 Interpretations: the ISTQB credit line is shown only with a covered answer, and its text is copied from app/answer.py CREDIT. Exam mode sends no count, so the server serves all questions. Cost is shown only when above zero, so exam mode shows none.
 Not verified: no browser run (no Playwright), and the inline JS was not syntax-checked, because node and uvx calls were held for approval. ruff CI lint not run for the same reason.
 Non-paid suite: 408 passed, 5 skipped, 6 deselected.
+Round 2 (owner review, PR #17): CSS only in app/web/index.html. One shared rule gives text, number, select and button 2.5rem height, border-box, 1px border, 6px radius, same padding. `.row` labels stack text above control, and radio/checkbox labels stay in one row with no fixed height. Two unit tests in tests/unit/test_web_page.py check the shared rule and the radio/checkbox rule.
+Not verified by eye: headless Chromium screenshot was denied approval, so the layout is checked by the CSS tests only. Non-paid suite: 451 passed, 5 skipped, 6 deselected. Acceptance test_issue_16.py: 41 passed.
