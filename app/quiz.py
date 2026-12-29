@@ -154,6 +154,25 @@ def make_question(client, section: dict, usage: dict) -> tuple[dict | None, str 
     return {**question, "citation": format_citation(section)}, None
 
 
+def attempt_order(pool: list[dict], count: int, chooser) -> list[dict]:
+    """Return up to count x 2 sections to try, in random order.
+
+    Sections are distinct when the pool has at least count of them. A smaller pool is
+    passed through in shuffled rounds, so its sections repeat and count questions are still possible.
+    """
+    attempts = count * ATTEMPTS_PER_QUESTION
+    if not pool:
+        return []
+    if len(pool) >= count:
+        return chooser.sample(pool, min(len(pool), attempts))
+    order: list[dict] = []
+    while len(order) < attempts:
+        batch = list(pool)
+        chooser.shuffle(batch)
+        order.extend(batch)
+    return order[:attempts]
+
+
 def generate_questions(client, pool: list[dict], count: int, usage: dict,
                        rng=None) -> tuple[list[dict], int, list[str]]:
     """Return (questions, attempts, rejection reasons) from random sections of the pool.
@@ -161,7 +180,7 @@ def generate_questions(client, pool: list[dict], count: int, usage: dict,
     Makes at most count x 2 attempts, one random section each, and stops early at count questions.
     """
     chooser = rng if rng is not None else random
-    sections = chooser.sample(pool, min(len(pool), count * ATTEMPTS_PER_QUESTION))
+    sections = attempt_order(pool, count, chooser)
     questions, rejects = [], []
     for section in sections:
         if len(questions) == count:
@@ -235,6 +254,7 @@ def main(argv: list[str] | None = None, client=None, chunks_path: Path = CHUNKS_
     if args.count < 1:
         print("error: --count must be 1 or more", file=sys.stderr)
         return 1
+    usage = new_usage()
     try:
         cert = resolve_cert(args.cert)
         pool = select_sections(load_chunks(chunks_path), cert, args.chapter)
@@ -242,22 +262,23 @@ def main(argv: list[str] | None = None, client=None, chunks_path: Path = CHUNKS_
             raise QuizError(f"no {cert} sections in chapter {args.chapter}. Try another chapter or leave out --chapter.")
         if client is None:
             client = make_client()
-        usage = new_usage()
         questions, attempts, rejects = generate_questions(client, pool, args.count, usage, rng)
     except (SearchError, AnswerError, QuizError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1
     print(format_rejects(attempts, rejects))
+    code = 0
     if not questions:
         print("error: no question passed the checks. Try again.", file=sys.stderr)
-        return 1
-    try:
-        run_quiz(questions, input_fn)
-    except (EOFError, KeyboardInterrupt):
-        print("\nquiz stopped early", file=sys.stderr)
-        return 1
+        code = 1
+    else:
+        try:
+            run_quiz(questions, input_fn)
+        except (EOFError, KeyboardInterrupt):
+            print("\nquiz stopped early", file=sys.stderr)
+            code = 1
     print_cost(usage)
-    return 0
+    return code
 
 
 if __name__ == "__main__":

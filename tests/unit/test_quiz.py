@@ -280,6 +280,37 @@ def test_missing_chunks_file_is_an_error(tmp_path, capsys):
     assert "app.download" in capsys.readouterr().err
 
 
+def test_small_pool_is_reused_so_count_questions_are_still_made():
+    """Two sections but count 5: attempts reuse the pool, so 5 questions can still pass."""
+    two_sections = [SECTION, dict(SECTION, section="1.4.4")]
+    client = FakeClient([GOOD, PICK_B] * 5)
+    questions, attempts, rejects = generate_questions(client, two_sections, 5, new_usage(), random.Random(0))
+    assert len(questions) == 5 and attempts == 5 and rejects == []
+
+
+def test_empty_pool_makes_no_attempts():
+    client = FakeClient([])
+    assert generate_questions(client, [], 2, new_usage(), random.Random(0)) == ([], 0, [])
+    assert client.requests == []
+
+
+def test_cost_is_printed_when_no_question_passes(one_section_file, capsys):
+    client = FakeClient([None] * 2)
+    main(["--cert", "CTFL", "--count", "1"], client=client, chunks_path=one_section_file,
+         input_fn=FakeInput([]), rng=random.Random(1))
+    assert "cost: " in capsys.readouterr().out
+
+
+def test_cost_is_printed_when_the_quiz_stops_early(one_section_file, capsys):
+    client = FakeClient([GOOD, PICK_B])
+    code = main(["--cert", "CTFL", "--count", "1"], client=client, chunks_path=one_section_file,
+                input_fn=FakeInput([]), rng=random.Random(1))
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "quiz stopped early" in captured.err
+    assert "cost: " in captured.out
+
+
 @pytest.mark.paid
 def test_two_real_ctfl_questions_pass_the_checks(tmp_path):
     """Calls the real API for 2 CTFL questions. Needs data/processed/chunks.jsonl."""
