@@ -61,7 +61,7 @@ jobs:
             ${{ env.REWORK_PR && format('Rework: the QA agent requested changes on PR #{0}. Read its latest comment first and fix every finding.', env.REWORK_PR) || '' }}
           claude_args: |
             --model claude-haiku-5-5
-            --max-turns 40
+            --max-turns 60
             --allowedTools "Read,Write,Edit,Glob,Grep,Bash(uv run:*),Bash(uv add:*),Bash(gh issue view:*),Bash(gh pr view:*),Bash(gh pr diff:*)"
 
       - name: "Guardrail: the Developer may not touch QA tests, workflows or team rules"
