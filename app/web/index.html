@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ISTQB study buddy</title>
+<style>
+  [hidden] { display: none !important; }
+  body { font-family: system-ui, sans-serif; max-width: 46rem; margin: 0 auto; padding: 1rem;
+         line-height: 1.5; color: #1a1a1a; }
+  h1 { font-size: 1.5rem; margin: 0.5rem 0; }
+  nav.tabs { border-bottom: 1px solid #bbb; margin-bottom: 1rem; }
+  nav.tabs a { display: inline-block; padding: 0.4rem 0.9rem; color: #1a1a1a; text-decoration: none;
+               border-bottom: 3px solid transparent; }
+  nav.tabs a.active { border-bottom-color: #1a4fa0; font-weight: 600; }
+  label { display: block; margin: 0.4rem 0; }
+  /* One shared look for every text box, number box, dropdown and button. */
+  input[type=text], input[type=number], select, button {
+    font: inherit; box-sizing: border-box; height: 2.5rem; padding: 0 0.75rem;
+    border: 1px solid #888; border-radius: 6px;
+  }
+  input[type=text] { width: 100%; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; opacity: 0.55; }
+  .row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: flex-end; }
+  .row label { display: flex; flex-direction: column; gap: 0.25rem; margin: 0; }
+  /* Radio and checkbox labels: text beside the box, on one line, no fixed height. */
+  label:has(> input[type=radio]), label:has(> input[type=checkbox]) {
+    display: flex; flex-direction: row; align-items: center; gap: 0.4rem;
+  }
+  .card { border: 1px solid #ccc; border-radius: 6px; padding: 1rem; margin-top: 1rem; }
+  .chip { display: inline-block; border: 1px solid #888; border-radius: 12px; padding: 0.1rem 0.6rem;
+          margin: 0.2rem 0.3rem 0.2rem 0; font-size: 0.9rem; }
+  .error { margin-top: 0.75rem; padding: 0.5rem 0.75rem; border: 1px solid #8b0000; border-radius: 4px;
+           color: #8b0000; }
+  .quiet { color: #555; font-size: 0.85rem; }
+  .right { color: #0a6b0a; font-weight: 600; }
+  .wrong { color: #8b0000; font-weight: 600; }
+  .option { display: block; padding: 0.25rem 0; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; border-bottom: 1px solid #ddd; padding: 0.4rem; }
+</style>
+</head>
+<body>
+<h1>ISTQB study buddy</h1>
+<nav class="tabs">
+  <a href="#ask" data-tab="ask">Ask</a>
+  <a href="#quiz" data-tab="quiz">Practice quiz</a>
+  <a href="#exam-check" data-tab="exam-check">Exam check</a>
+</nav>
+
+<section id="ask" class="panel">
+  <form id="ask-form">
+    <label>Your question
+      <input id="question" type="text" autocomplete="off">
+    </label>
+    <div class="row">
+      <label>Syllabus
+        <select id="ask-cert">
+          <option value="">All</option>
+          <option value="CTFL">CTFL</option>
+          <option value="CT-AI">CT-AI</option>
+          <option value="CT-GenAI">CT-GenAI</option>
+        </select>
+      </label>
+      <button id="ask-button" type="submit">Ask</button>
+    </div>
+  </form>
+  <div id="ask-error" class="error" hidden></div>
+  <div id="ask-result" class="card" hidden>
+    <p id="ask-answer"></p>
+    <div id="ask-chips"></div>
+    <p id="ask-credit" class="quiet"></p>
+    <p id="ask-cost" class="quiet"></p>
+  </div>
+</section>
+
+<section id="quiz" class="panel" hidden>
+  <form id="setup-form">
+    <fieldset>
+      <legend>Mode</legend>
+      <label><input type="radio" name="mode" value="cert" checked> New questions</label>
+      <label><input type="radio" name="mode" value="exam"> Official exam</label>
+    </fieldset>
+    <div id="cert-settings" class="row">
+      <label>Syllabus
+        <select id="quiz-cert">
+          <option value="CTFL">CTFL</option>
+          <option value="CT-AI">CT-AI</option>
+          <option value="CT-GenAI">CT-GenAI</option>
+        </select>
+      </label>
+      <label>Chapter (optional)
+        <input id="quiz-chapter" type="number" min="1">
+      </label>
+      <label>Count
+        <input id="quiz-count" type="number" min="1" value="5">
+      </label>
+    </div>
+    <div id="exam-settings" class="row" hidden>
+      <label>Exam
+        <select id="quiz-exam"></select>
+      </label>
+      <label><input id="quiz-shuffle" type="checkbox"> Shuffle the questions</label>
+    </div>
+    <p><button id="start-button" type="submit">Start</button></p>
+  </form>
+  <div id="quiz-error" class="error" hidden></div>
+  <p id="quiz-cost" class="quiet"></p>
+
+  <div id="quiz-body" class="card" hidden>
+    <p id="quiz-progress" class="quiet"></p>
+    <p id="quiz-text"></p>
+    <form id="question-form">
+      <p id="quiz-hint" class="quiet"></p>
+      <div id="options"></div>
+      <p><button id="submit-button" type="submit" disabled>Submit</button></p>
+    </form>
+    <div id="feedback" hidden>
+      <p id="verdict"></p>
+      <p id="correct-line"></p>
+      <p id="explanation"></p>
+      <p id="evidence"></p>
+      <p id="citation" class="quiet"></p>
+      <p><button id="next-button" type="button">Next</button></p>
+    </div>
+    <div id="finished" hidden>
+      <p id="score"></p>
+      <p id="result"></p>
+      <p id="rejected" class="quiet"></p>
+      <p><button id="restart-button" type="button">Start again</button></p>
+    </div>
+  </div>
+</section>
+
+<section id="exam-check" class="panel" hidden>
+  <div id="check-error" class="error" hidden></div>
+  <table>
+    <thead><tr><th>Exam</th><th>Right</th><th>Score</th><th>Result</th></tr></thead>
+    <tbody id="check-rows"></tbody>
+  </table>
+  <p class="quiet">From the last saved run. Re-running is a command-line step, because it calls Claude
+    and costs money: uv run python -m app.exam_check</p>
+</section>
+
+<script>
+"use strict";
+const TABS = ["ask", "quiz", "exam-check"];
+const CREDIT = "Source: ISTQB syllabi, © International Software Testing Qualifications Board (istqb.org)";
+let quiz = null;
+let examsLoaded = false;
+
+const $ = (id) => document.getElementById(id);
+
+function setVisible(element, visible) {
+  element.hidden = !visible;
+}
+
+function showError(id, message) {
+  $(id).textContent = message;
+  setVisible($(id), true);
+}
+
+function clearError(id) {
+  $(id).textContent = "";
+  setVisible($(id), false);
+}
+
+function costText(cost) {
+  return cost > 0 ? `cost $${cost.toFixed(4)}` : "";
+}
+
+async function api(path, options = {}) {
+  let response;
+  try {
+    response = await fetch(path, options);
+  } catch (error) {
+    throw new Error("Could not reach the study buddy server. Is it still running?");
+  }
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(body.error || `Request failed with status ${response.status}.`);
+  }
+  return body;
+}
+
+function post(path, data) {
+  return api(path, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(data),
+  });
+}
+
+async function withBusy(button, task) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = "Working...";
+  try {
+    return await task();
+  } finally {
+    button.textContent = label;
+    button.disabled = false;
+  }
+}
+
+function currentTab() {
+  const name = location.hash.slice(1);
+  return TABS.includes(name) ? name : "ask";
+}
+
+function showTab() {
+  const name = currentTab();
+  for (const tab of TABS) {
+    setVisible($(tab), tab === name);
+  }
+  for (const link of document.querySelectorAll("nav.tabs a")) {
+    link.classList.toggle("active", link.dataset.tab === name);
+  }
+  if (name === "quiz") loadExams();
+  if (name === "exam-check") loadExamCheck();
+}
+
+window.addEventListener("hashchange", showTab);
+
+// Ask
+
+$("ask-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  askQuestion();
+});
+
+async function askQuestion() {
+  if ($("ask-button").disabled) return;
+  clearError("ask-error");
+  setVisible($("ask-result"), false);
+  const body = {question: $("question").value, cert: $("ask-cert").value || null};
+  try {
+    const result = await withBusy($("ask-button"), () => post("/api/ask", body));
+    renderAnswer(result);
+  } catch (error) {
+    showError("ask-error", error.message);
+  }
+}
+
+function citationChip(citation) {
+  const chip = document.createElement("span");
+  chip.className = "chip";
+  chip.textContent = `${citation.cert} ${citation.syllabus_version}, ${citation.section}, page ${citation.page}`;
+  return chip;
+}
+
+function renderAnswer(result) {
+  $("ask-answer").textContent = result.answer;
+  $("ask-chips").replaceChildren(...result.citations.map(citationChip));
+  $("ask-credit").textContent = result.covered ? CREDIT : "";
+  $("ask-cost").textContent = costText(result.cost_usd);
+  setVisible($("ask-result"), true);
+}
+
+// Practice quiz: setup
+
+for (const radio of document.querySelectorAll('input[name="mode"]')) {
+  radio.addEventListener("change", updateModeFields);
+}
+
+function selectedMode() {
+  return document.querySelector('input[name="mode"]:checked').value;
+}
+
+function updateModeFields() {
+  const exam = selectedMode() === "exam";
+  setVisible($("cert-settings"), !exam);
+  setVisible($("exam-settings"), exam);
+}
+
+function numberOrNull(id) {
+  const text = $(id).value.trim();
+  return text === "" ? null : Number(text);
+}
+
+function quizOptions() {
+  if (selectedMode() === "exam") {
+    return {mode: "exam", exam: $("quiz-exam").value, shuffle: $("quiz-shuffle").checked};
+  }
+  return {
+    mode: "cert",
+    cert: $("quiz-cert").value,
+    chapter: numberOrNull("quiz-chapter"),
+    count: numberOrNull("quiz-count"),
+    shuffle: false,
+  };
+}
+
+async function loadExams() {
+  if (examsLoaded) return;
+  try {
+    const body = await api("/api/exams");
+    $("quiz-exam").replaceChildren(...body.exams.map((id) => new Option(id, id)));
+    examsLoaded = true;
+  } catch (error) {
+    showError("quiz-error", error.message);
+  }
+}
+
+$("setup-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  startQuiz();
+});
+
+async function startQuiz() {
+  if ($("start-button").disabled) return;
+  clearError("quiz-error");
+  const body = quizOptions();
+  try {
+    const started = await withBusy($("start-button"), () => post("/api/quiz/start", body));
+    quiz = {id: started.quiz_id, total: started.total, rejected: started.rejected,
+            questions: started.questions, index: 0};
+    $("quiz-cost").textContent = costText(started.cost_usd);
+    setVisible($("setup-form"), false);
+    setVisible($("quiz-body"), true);
+    showQuestion();
+  } catch (error) {
+    showError("quiz-error", error.message);
+  }
+}
+
+// Practice quiz: questions
+
+function currentQuestion() {
+  return quiz.questions[quiz.index];
+}
+
+function renderOptions(question) {
+  const type = question.pick === 2 ? "checkbox" : "radio";
+  const labels = Object.entries(question.options).map(([letter, text]) => {
+    const label = document.createElement("label");
+    label.className = "option";
+    const input = document.createElement("input");
+    input.type = type;
+    input.name = "option";
+    input.value = letter;
+    input.addEventListener("change", updateSubmit);
+    label.append(input, ` ${letter}) ${text}`);
+    return label;
+  });
+  $("options").replaceChildren(...labels);
+}
+
+function selectedLetters() {
+  return [...document.querySelectorAll("#options input")]
+    .filter((input) => input.checked)
+    .map((input) => input.value);
+}
+
+function updateSubmit() {
+  const question = currentQuestion();
+  const picked = selectedLetters().length;
+  $("submit-button").disabled = picked !== question.pick;
+  for (const input of document.querySelectorAll("#options input")) {
+    input.disabled = input.type === "checkbox" && !input.checked && picked >= question.pick;
+  }
+}
+
+function showQuestion() {
+  const question = currentQuestion();
+  $("quiz-progress").textContent = `Question ${question.number} of ${quiz.total}`;
+  $("quiz-text").textContent = question.text;
+  $("quiz-hint").textContent = question.pick === 2 ? "Select TWO answers." : "Select one answer.";
+  renderOptions(question);
+  setVisible($("question-form"), true);
+  setVisible($("submit-button"), true);
+  setVisible($("feedback"), false);
+  setVisible($("finished"), false);
+  updateSubmit();
+}
+
+$("question-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  submitAnswer();
+});
+
+async function submitAnswer() {
+  if ($("submit-button").disabled) return;
+  clearError("quiz-error");
+  const question = currentQuestion();
+  const body = {number: question.number, letters: selectedLetters()};
+  try {
+    const result = await withBusy($("submit-button"), () => post(`/api/quiz/${quiz.id}/answer`, body));
+    showFeedback(question, result);
+  } catch (error) {
+    showError("quiz-error", error.message);
+  }
+}
+
+function showFeedback(question, result) {
+  for (const input of document.querySelectorAll("#options input")) {
+    input.disabled = true;
+  }
+  setVisible($("submit-button"), false);
+  const verdict = $("verdict");
+  verdict.textContent = result.right ? "Right" : "Wrong";
+  verdict.className = result.right ? "right" : "wrong";
+  const answers = result.correct.map((letter) => `${letter}) ${question.options[letter]}`);
+  $("correct-line").textContent = `Correct ${result.correct.length > 1 ? "answers" : "answer"}: ${answers.join("; ")}`;
+  $("explanation").textContent = result.explanation ? `Why: ${result.explanation}` : "";
+  $("evidence").textContent = result.evidence ? `Evidence: ${result.evidence}` : "";
+  $("citation").textContent = result.citation || "";
+  $("next-button").textContent = quiz.index + 1 < quiz.total ? "Next" : "See score";
+  setVisible($("feedback"), true);
+}
+
+$("next-button").addEventListener("click", () => {
+  if (quiz.index + 1 < quiz.total) {
+    quiz.index += 1;
+    showQuestion();
+  } else {
+    showFinished();
+  }
+});
+
+async function showFinished() {
+  clearError("quiz-error");
+  try {
+    const status = await api(`/api/quiz/${quiz.id}`);
+    $("quiz-progress").textContent = "Quiz finished";
+    $("score").textContent = `Score: ${status.right}/${status.total}`;
+    $("result").textContent = status.verdict || "";
+    $("result").className = status.verdict === "PASS" ? "right" : "wrong";
+    $("rejected").textContent = quiz.rejected
+      ? `${quiz.rejected} generated question(s) were rejected by the checks.` : "";
+    setVisible($("question-form"), false);
+    setVisible($("feedback"), false);
+    setVisible($("finished"), true);
+  } catch (error) {
+    showError("quiz-error", error.message);
+  }
+}
+
+$("restart-button").addEventListener("click", () => {
+  quiz = null;
+  $("quiz-cost").textContent = "";
+  setVisible($("quiz-body"), false);
+  setVisible($("setup-form"), true);
+});
+
+// Exam check
+
+async function loadExamCheck() {
+  clearError("check-error");
+  try {
+    const body = await api("/api/exam-check");
+    $("check-rows").replaceChildren(...body.exams.map(examRow));
+  } catch (error) {
+    $("check-rows").replaceChildren();
+    showError("check-error", error.message);
+  }
+}
+
+function examRow(exam) {
+  const row = document.createElement("tr");
+  const cells = [exam.exam_id, `${exam.right}/${exam.total}`, `${exam.percent}%`, exam.passed ? "PASS" : "FAIL"];
+  for (const text of cells) {
+    const cell = document.createElement("td");
+    cell.textContent = text;
+    row.append(cell);
+  }
+  return row;
+}
+
+// Start
+
+updateModeFields();
+showTab();
+</script>
+</body>
+</html>
